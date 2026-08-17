@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { BrowserRouter, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { Activity, AlertTriangle, ArrowDownToLine, BellRing, BookOpen, Bot, Check, ChevronDown, CircleDollarSign, CreditCard, Database, FileText, LayoutDashboard, LockKeyhole, LogOut, Menu, MessageSquareWarning, MoreHorizontal, Plus, Search, Send, ShieldCheck, Sparkles, Stethoscope, Upload, UserRoundCog, UsersRound, WalletCards, X } from 'lucide-react'
 import './App.css'
+import { AuthPage, demoAccounts, ForgotPage, RegisterPage, RolePortal, roleHome } from './Portal.jsx'
 
 const navGroups = [
   ['TỔNG QUAN', [['/dashboard','Dashboard',LayoutDashboard,'02']]],
@@ -94,4 +95,20 @@ function Broadcast({notify}){const [segment,setSegment]=useState('Bệnh nhân')
 
 function Shell({onLogout}){const [collapsed,setCollapsed]=useState(false),[toast,setToast]=useState('');const location=useLocation();const current=navGroups.flatMap(x=>x[1]).find(x=>x[0]===location.pathname);const notify=msg=>{setToast(msg);setTimeout(()=>setToast(''),2600)};return <div className={`app ${collapsed?'collapsed':''}`}><aside className="sidebar"><div className="sidebar-head"><div className="brand"><span>AN</span> DƯỢC</div><button className="icon-btn" onClick={()=>setCollapsed(v=>!v)}><Menu/></button></div><div className="admin-tag"><ShieldCheck/> <span>ADMIN CONSOLE</span></div><nav>{navGroups.map(([group,items])=><div className="nav-group" key={group}><label>{group}</label>{items.map(([to,label,Icon,uc,badge])=><NavLink to={to} key={to} title={label}><Icon/><span>{label}</span><small>ADM-{uc}</small>{badge&&<b>{badge}</b>}</NavLink>)}</div>)}</nav><footer><div className="admin-user"><span>AD</span><div><strong>Administrator</strong><small>admin@anduoc.vn</small></div><button className="icon-btn" onClick={onLogout}><LogOut/></button></div><p>An Dược v1.0 · Admin Prototype</p></footer></aside><section className="workspace"><header className="topbar"><button className="icon-btn mobile-menu" onClick={()=>setCollapsed(v=>!v)}><Menu/></button><div className="crumb"><span>AN DƯỢC</span><b>/</b><strong>{current?.[1]||'Dashboard'}</strong></div><div className="top-actions"><div className="global-search"><Search/><input placeholder="Tìm nhanh trong hệ thống…"/><kbd>⌘ K</kbd></div><button className="bell"><BellRing/><i>3</i></button><span>04.08.2026</span></div></header><main className="content"><Routes><Route path="/dashboard" element={<Dashboard/>}/><Route path="/users" element={<Users notify={notify}/>}/><Route path="/pharmacists/approval" element={<PharmaApproval notify={notify}/>}/><Route path="/pharmacists/suspension" element={<PharmaSuspension notify={notify}/>}/><Route path="/payments" element={<Payments notify={notify}/>}/><Route path="/withdrawals" element={<Withdrawals notify={notify}/>}/><Route path="/ai/rag" element={<Rag notify={notify}/>}/><Route path="/ai/config" element={<AiConfig notify={notify}/>}/><Route path="/tickets" element={<Tickets notify={notify}/>}/><Route path="/drugs" element={<Drugs notify={notify}/>}/><Route path="/broadcast" element={<Broadcast notify={notify}/>}/><Route path="*" element={<Navigate to="/dashboard"/>}/></Routes></main></section>{toast&&<div className="toast"><Check/> {toast}</div>}</div>}
 
-export default function App(){const [logged,setLogged]=useState(()=>sessionStorage.getItem('anduoc-admin')==='yes');const login=()=>{sessionStorage.setItem('anduoc-admin','yes');setLogged(true)},logout=()=>{sessionStorage.removeItem('anduoc-admin');setLogged(false)};return <BrowserRouter><Routes><Route path="/login" element={logged?<Navigate to="/dashboard"/>:<Login onLogin={login}/>}/><Route path="/*" element={logged?<Shell onLogout={logout}/>:<Navigate to="/login"/>}/></Routes></BrowserRouter>}
+export default function App(){
+  const [account,setAccount]=useState(()=>{
+    try{return JSON.parse(localStorage.getItem('anduoc-account'))}catch{return null}
+  })
+  const login=(next)=>{localStorage.setItem('anduoc-account',JSON.stringify(next));setAccount(next)}
+  const logout=()=>{localStorage.removeItem('anduoc-account');sessionStorage.removeItem('anduoc-admin');setAccount(null)}
+  const redirect=account?roleHome(account.role):'/login'
+  return <BrowserRouter><Routes>
+    <Route path="/login" element={account?<Navigate to={redirect}/>:<AuthPage onLogin={login}/>}/>
+    <Route path="/register" element={<RegisterPage onRegister={login}/>}/>
+    <Route path="/forgot" element={<ForgotPage/>}/>
+    <Route path="/legacy-admin-login" element={<Login onLogin={()=>login(demoAccounts[3])}/>}/>
+    <Route path="/care/*" element={account&&['patient','caregiver'].includes(account.role)?<RolePortal account={account} onLogout={logout} onAccountChange={login}/>:<Navigate to={redirect}/>}/>
+    <Route path="/pharmacist/*" element={account?.role==='pharmacist'?<RolePortal account={account} onLogout={logout} onAccountChange={login}/>:<Navigate to={redirect}/>}/>
+    <Route path="/*" element={account?.role==='admin'?<Shell onLogout={logout}/>:<Navigate to={redirect}/>}/>
+  </Routes></BrowserRouter>
+}
