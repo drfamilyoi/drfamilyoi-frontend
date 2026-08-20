@@ -1,4 +1,3 @@
-/* eslint-disable react-refresh/only-export-components */
 import { useState } from 'react'
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import {
@@ -8,21 +7,9 @@ import {
   Mic, Pill, Plus, RefreshCw, ScanLine, Search, Send, Settings, ShieldCheck, Star,
   Stethoscope, Upload, UserCheck, UserRound, Users, Video, Wallet, X,
 } from 'lucide-react'
-import './Portal.css'
-
-export const demoAccounts = [
-  { role: 'patient', label: 'Bệnh nhân', name: 'Nguyễn Thị Lan', email: 'lan@anduoc.vn', code: 'BN-1042', detail: 'Lịch thuốc và sức khỏe cá nhân' },
-  { role: 'caregiver', label: 'Người nhà', name: 'Trần Minh Hoàng', email: 'hoang@anduoc.vn', code: 'CG-0388', detail: 'Theo dõi 2 thành viên gia đình' },
-  { role: 'pharmacist', label: 'Dược sĩ', name: 'DS. Trần Minh', email: 'duocsi@anduoc.vn', code: 'DS-0284', detail: 'Nhận ca và quản lý thu nhập' },
-  { role: 'admin', label: 'Admin', name: 'Administrator', email: 'admin@anduoc.vn', code: 'ADM-001', detail: 'Vận hành toàn bộ hệ thống' },
-]
-
-export function roleHome(role) {
-  if (role === 'patient') return '/care/home'
-  if (role === 'caregiver') return '/care/family'
-  if (role === 'pharmacist') return '/pharmacist/dashboard'
-  return '/dashboard'
-}
+import Brand from '../../components/Brand.jsx'
+import { authenticate, demoAccounts, roleHome } from '../../services/authService.js'
+import './RolePortal.css'
 
 const roleCopy = {
   patient: ['BỆNH NHÂN', 'Chủ động từng liều thuốc.', 'Theo dõi lịch uống, sức khỏe và nhận hỗ trợ đúng lúc.'],
@@ -30,8 +17,6 @@ const roleCopy = {
   pharmacist: ['DƯỢC SĨ', 'Chuyên môn đến đúng người.', 'Nhận ca tư vấn, xem hồ sơ được cấp quyền và quản lý thu nhập.'],
   admin: ['QUẢN TRỊ', 'Vận hành an toàn.', 'Kiểm soát người dùng, dữ liệu, thanh toán và chất lượng hệ thống.'],
 }
-
-function Brand() { return <div className="aio-brand"><span>AN</span> DƯỢC</div> }
 
 export function AuthPage({ onLogin }) {
   const navigate = useNavigate()
@@ -45,8 +30,8 @@ export function AuthPage({ onLogin }) {
     if (!email || !password) return setError('Vui lòng nhập đầy đủ email và mật khẩu.')
     setLoading(true)
     window.setTimeout(() => {
-      const account = demoAccounts.find((item) => item.email.toLowerCase() === email.toLowerCase())
-      if (!account || password !== 'Demo@2026') {
+      const account = authenticate(email, password)
+      if (!account) {
         setLoading(false)
         return setError('Email hoặc mật khẩu chưa chính xác. Vui lòng thử lại.')
       }
