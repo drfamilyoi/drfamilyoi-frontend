@@ -5,6 +5,7 @@ import react from '@vitejs/plugin-react'
 export default defineConfig({
   plugins: [react()],
   server: {
+<<<<<<< HEAD
     proxy: {
       '/api': {
         target: 'http://localhost:8080',
@@ -12,5 +13,8 @@ export default defineConfig({
         rewrite: (path) => path.replace(/^\/api/, ''),
       },
     },
+=======
+    allowedHosts: ['.loca.lt'],
+>>>>>>> 3e552fe4b89f580fc59d4d8a205cea084b039b61
   },
 })
