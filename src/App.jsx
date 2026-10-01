@@ -29,6 +29,7 @@ import Topbar from './components/layout/Topbar'
 import UnderDevelopment from './components/common/UnderDevelopment'
 import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
+import PharmacistApproval from './pages/PharmacistApproval'
 
 // ── Cấu hình danh mục điều hướng ────────────────────────────────
 const navGroups = [
@@ -99,14 +100,7 @@ function Shell({ user, onLogout }) {
             />
             <Route
               path="/pharmacists/approval"
-              element={
-                <UnderDevelopment
-                  title="Duyệt hồ sơ dược sĩ"
-                  kicker="XÁC MINH · DƯỢC SĨ"
-                  description="Xác minh danh tính, CCHN và chứng chỉ chuyên môn Dược sĩ."
-                  icon={ShieldCheck}
-                />
-              }
+              element={<PharmacistApproval />}
             />
             <Route
               path="/pharmacists/suspension"
@@ -217,11 +211,32 @@ export default function App() {
     () => sessionStorage.getItem('drfamilyoi-admin') === 'yes'
   )
 
+function parseJwt(token) {
+  try {
+    const base64Url = token.split('.')[1]
+    const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/')
+    const jsonPayload = decodeURIComponent(
+      atob(base64)
+        .split('')
+        .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+        .join('')
+    )
+    return JSON.parse(jsonPayload)
+  } catch {
+    return null
+  }
+}
+
   useEffect(() => {
     // Kiểm tra session Supabase khi khởi chạy ứng dụng
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (session?.access_token) {
-        const role = session.user?.app_metadata?.role
+        const payload = parseJwt(session.access_token)
+        const role =
+          payload?.app_metadata?.role ||
+          session.user?.app_metadata?.role ||
+          payload?.role ||
+          session.user?.user_metadata?.role
         if (role === 'ADMIN' || role === 'admin') {
           sessionStorage.setItem('drfamilyoi-token', session.access_token)
           sessionStorage.setItem('drfamilyoi-admin', 'yes')
@@ -239,7 +254,12 @@ export default function App() {
       if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
         if (session?.access_token) {
           sessionStorage.setItem('drfamilyoi-token', session.access_token)
-          const role = session.user?.app_metadata?.role
+          const payload = parseJwt(session.access_token)
+          const role =
+            payload?.app_metadata?.role ||
+            session.user?.app_metadata?.role ||
+            payload?.role ||
+            session.user?.user_metadata?.role
           if (role === 'ADMIN' || role === 'admin') {
             sessionStorage.setItem('drfamilyoi-admin', 'yes')
             const u = { email: session.user.email, role }

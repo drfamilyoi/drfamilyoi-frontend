@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { supabase } from './supabase'
 
 /**
  * Axios base instance
@@ -13,9 +14,20 @@ const api = axios.create({
   headers: { 'Content-Type': 'application/json' },
 })
 
-// Request interceptor – attach Supabase Bearer token if present
-api.interceptors.request.use((config) => {
-  const token = sessionStorage.getItem('drfamilyoi-token') || localStorage.getItem('drfamilyoi-token')
+// Request interceptor – attach Supabase Bearer token if present, fallback to Supabase session
+api.interceptors.request.use(async (config) => {
+  let token = sessionStorage.getItem('drfamilyoi-token') || localStorage.getItem('drfamilyoi-token')
+  if (!token) {
+    try {
+      const { data } = await supabase.auth.getSession()
+      token = data?.session?.access_token
+      if (token) {
+        sessionStorage.setItem('drfamilyoi-token', token)
+      }
+    } catch (e) {
+      console.warn('[API] Could not fetch token from Supabase session:', e)
+    }
+  }
   if (token) config.headers.Authorization = `Bearer ${token}`
   return config
 })
@@ -34,8 +46,36 @@ api.interceptors.response.use(
 )
 
 // ──────────────────────────────────────────
-// Dashboard
+// Dashboard & Pharmacist Applications
 // ──────────────────────────────────────────
 export const getDashboardStats = () => api.get('/admin/dashboard/stats')
 
+export const getPharmacistApplications = async (params = {}) => {
+  // If status is ALL or empty, backend defaultValue is PENDING, so we fetch all statuses in parallel
+  if (!params.status || params.status === 'ALL') {
+    try {
+      const [pending, approved, rejected] = await Promise.all([
+        api.get('/admin/pharmacist-applications', { params: { status: 'PENDING' } }).catch(() => []),
+        api.get('/admin/pharmacist-applications', { params: { status: 'APPROVED' } }).catch(() => []),
+        api.get('/admin/pharmacist-applications', { params: { status: 'REJECTED' } }).catch(() => []),
+      ])
+      const combined = [
+        ...(Array.isArray(pending) ? pending : pending?.content || []),
+        ...(Array.isArray(approved) ? approved : approved?.content || []),
+        ...(Array.isArray(rejected) ? rejected : rejected?.content || []),
+      ]
+      // Sort by created_at desc
+      return combined.sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0))
+    } catch (err) {
+      return api.get('/admin/pharmacist-applications', { params })
+    }
+  }
+
+  return api.get('/admin/pharmacist-applications', { params })
+}
+
+export const reviewPharmacistApplication = (id, { approve, notes }) =>
+  api.post(`/admin/pharmacist-applications/${id}/review`, { approve: Boolean(approve), notes: notes || '' })
+
 export default api
+

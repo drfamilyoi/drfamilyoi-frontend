@@ -30,8 +30,8 @@ function parseJwt(token) {
  * Trang đăng nhập quản trị viên DrFamilyOi kết nối Supabase Auth và xác thực quyền ADMIN từ Auth Hook.
  */
 export default function Login({ onLogin }) {
-  const [email, setEmail] = useState('lethanh@gmail.com')
-  const [password, setPassword] = useState('123456789')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const navigate = useNavigate()
@@ -39,6 +39,24 @@ export default function Login({ onLogin }) {
   const handleSubmit = async (e) => {
     e.preventDefault()
     setError('')
+    
+    // Basic Security Validation
+    if (!email || !password) {
+      setError('Vui lòng nhập đầy đủ email và mật khẩu.')
+      return
+    }
+    
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+    if (!emailRegex.test(email)) {
+      setError('Định dạng email không hợp lệ.')
+      return
+    }
+    
+    if (password.length < 6) {
+      setError('Mật khẩu phải chứa ít nhất 6 ký tự.')
+      return
+    }
+
     setLoading(true)
 
     try {
