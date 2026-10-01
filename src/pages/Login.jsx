@@ -39,19 +39,19 @@ export default function Login({ onLogin }) {
   const handleSubmit = async (e) => {
     e.preventDefault()
     setError('')
-    
+
     // Basic Security Validation
     if (!email || !password) {
       setError('Vui lòng nhập đầy đủ email và mật khẩu.')
       return
     }
-    
+
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
     if (!emailRegex.test(email)) {
       setError('Định dạng email không hợp lệ.')
       return
     }
-    
+
     if (password.length < 6) {
       setError('Mật khẩu phải chứa ít nhất 6 ký tự.')
       return
@@ -225,7 +225,7 @@ export default function Login({ onLogin }) {
             disabled={loading}
             aria-busy={loading}
           >
-            {loading ? 'Đang xác thực Supabase…' : 'Đăng nhập'}
+            {loading ? 'Đang xác thực…' : 'Đăng nhập'}
             <span aria-hidden="true">→</span>
           </button>
 
