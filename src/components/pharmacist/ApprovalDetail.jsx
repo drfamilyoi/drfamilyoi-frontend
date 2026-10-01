@@ -280,47 +280,93 @@ export default function ApprovalDetail({
       {/* Action Bar */}
       <div className="pa-action-bar">
         {selected.status === 'APPROVED' && (
-          <div className="pa-status-callout approved">
-            <CheckCircle2 style={{ width: 15, height: 15 }} />
-            <span>Hồ sơ đã được phê duyệt hợp lệ. Dược sĩ đã được cấp quyền tư vấn.</span>
-          </div>
-        )}
-        {selected.status === 'REJECTED' && (
-          <div className="pa-status-callout rejected">
-            <XCircle style={{ width: 15, height: 15 }} />
-            <span>Hồ sơ này đã bị từ chối phê duyệt.</span>
-          </div>
-        )}
-        {selected.status === 'PENDING' && (
-          <span style={{ fontSize: 12, color: 'var(--muted)' }}>
-            Vui lòng đối chiếu kỹ CCHN trước khi duyệt.
-          </span>
-        )}
-
-        {selected.status === 'PENDING' && (
-          <div style={{ display: 'flex', gap: 10, marginLeft: 'auto' }}>
+          <>
+            <div className="pa-status-callout approved">
+              <CheckCircle2 style={{ width: 15, height: 15 }} />
+              <span>Hồ sơ đã được phê duyệt hợp lệ. Dược sĩ đã được cấp quyền tư vấn.</span>
+            </div>
             <button
               type="button"
               className="btn secondary"
-              style={{ color: 'var(--red)', borderColor: '#e3c5c3' }}
+              style={{
+                marginLeft: 'auto',
+                color: 'var(--red)',
+                borderColor: '#e3c5c3',
+                fontSize: 12,
+                height: 34,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+              }}
               onClick={() => onOpenReviewModal({ approve: false, notes: '' })}
+              title="Chuyển trạng thái hồ sơ sang từ chối"
             >
-              <XCircle className="icon-sm" aria-hidden="true" /> Từ chối
+              <XCircle style={{ width: 14, height: 14 }} /> Thu hồi / Từ chối hồ sơ
             </button>
+          </>
+        )}
+
+        {selected.status === 'REJECTED' && (
+          <>
+            <div className="pa-status-callout rejected">
+              <XCircle style={{ width: 15, height: 15 }} />
+              <span>Hồ sơ này đã bị từ chối phê duyệt.</span>
+            </div>
             <button
               type="button"
-              className="btn"
-              style={{ background: '#39713b', borderColor: '#39713b', color: '#fff' }}
+              className="btn secondary"
+              style={{
+                marginLeft: 'auto',
+                color: '#39713b',
+                borderColor: '#bbd0b9',
+                fontSize: 12,
+                height: 34,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+              }}
               onClick={() =>
                 onOpenReviewModal({
                   approve: true,
-                  notes: 'Hồ sơ hợp lệ, đã xác thực CCHN.',
+                  notes: 'Đã xác thực lại và chấp thuận hồ sơ.',
                 })
               }
+              title="Phê duyệt lại hồ sơ này"
             >
-              <CheckCircle2 className="icon-sm" aria-hidden="true" /> Phê duyệt hồ sơ
+              <CheckCircle2 style={{ width: 14, height: 14 }} /> Phê duyệt lại hồ sơ
             </button>
-          </div>
+          </>
+        )}
+
+        {selected.status === 'PENDING' && (
+          <>
+            <span style={{ fontSize: 12, color: 'var(--muted)' }}>
+              Vui lòng đối chiếu kỹ CCHN và giấy tờ trước khi phê duyệt.
+            </span>
+            <div style={{ display: 'flex', gap: 10, marginLeft: 'auto' }}>
+              <button
+                type="button"
+                className="btn secondary"
+                style={{ color: 'var(--red)', borderColor: '#e3c5c3' }}
+                onClick={() => onOpenReviewModal({ approve: false, notes: '' })}
+              >
+                <XCircle className="icon-sm" aria-hidden="true" /> Từ chối
+              </button>
+              <button
+                type="button"
+                className="btn"
+                style={{ background: '#39713b', borderColor: '#39713b', color: '#fff' }}
+                onClick={() =>
+                  onOpenReviewModal({
+                    approve: true,
+                    notes: 'Hồ sơ hợp lệ, đã xác thực CCHN.',
+                  })
+                }
+              >
+                <CheckCircle2 className="icon-sm" aria-hidden="true" /> Phê duyệt hồ sơ
+              </button>
+            </div>
+          </>
         )}
       </div>
     </section>
