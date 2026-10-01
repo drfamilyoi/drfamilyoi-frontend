@@ -17,7 +17,6 @@ export default function UnderDevelopment({
     <>
       <header className="page-header">
         <div>
-          <div className="kicker">{kicker}</div>
           <h1>{title}</h1>
           <p>{description}</p>
         </div>

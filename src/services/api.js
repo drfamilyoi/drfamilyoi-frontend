@@ -77,5 +77,19 @@ export const getPharmacistApplications = async (params = {}) => {
 export const reviewPharmacistApplication = (id, { approve, notes }) =>
   api.post(`/admin/pharmacist-applications/${id}/review`, { approve: Boolean(approve), notes: notes || '' })
 
+// ──────────────────────────────────────────
+// Pharmacist Management (Quản lý dược sĩ)
+// ──────────────────────────────────────────
+export const getPharmacists = () => api.get('/admin/pharmacists')
+
+export const activatePharmacist = (id) =>
+  api.post(`/admin/pharmacists/${id}/activate`)
+
+export const suspendPharmacist = (id, reason = '') =>
+  api.post(`/admin/pharmacists/${id}/suspend`, {
+    reason: reason || '',
+    suspension_reason: reason || '',
+  })
+
 export default api
 

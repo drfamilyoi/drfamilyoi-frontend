@@ -99,7 +99,6 @@ export default function Dashboard({ navigate }) {
       {/* ── Tiêu đề trang ── */}
       <header className="page-header">
         <div>
-          <div className="kicker">TỔNG QUAN HỆ THỐNG</div>
           <h1>Tổng quan vận hành</h1>
           <p>{fmtDate()}</p>
         </div>

@@ -30,6 +30,7 @@ import UnderDevelopment from './components/common/UnderDevelopment'
 import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
 import PharmacistApproval from './pages/PharmacistApproval'
+import PharmacistManagement from './pages/PharmacistManagement'
 
 // ── Cấu hình danh mục điều hướng ────────────────────────────────
 const navGroups = [
@@ -62,11 +63,17 @@ function Shell({ user, onLogout }) {
   const location = useLocation()
   const navigate = useNavigate()
 
-  // Tìm tên hiển thị của trang hiện tại từ navGroups
-  const currentItem = navGroups
-    .flatMap((x) => x[1])
-    .find((x) => x[0] === location.pathname)
-  const currentTitle = currentItem ? currentItem[1] : 'Dashboard'
+  // Tìm tab cha (parentGroup) và tab con (currentTitle) của trang hiện tại
+  let parentGroup = 'TỔNG QUAN'
+  let currentTitle = 'Dashboard'
+  for (const [groupName, items] of navGroups) {
+    const found = items.find((x) => x[0] === location.pathname)
+    if (found) {
+      parentGroup = groupName
+      currentTitle = found[1]
+      break
+    }
+  }
 
   return (
     <div className={`app ${collapsed ? 'collapsed' : ''}`}>
@@ -80,6 +87,7 @@ function Shell({ user, onLogout }) {
 
       <section className="workspace">
         <Topbar
+          parentGroup={parentGroup}
           currentTitle={currentTitle}
           onToggleSidebar={() => setCollapsed((v) => !v)}
         />
@@ -92,7 +100,6 @@ function Shell({ user, onLogout }) {
               element={
                 <UnderDevelopment
                   title="Quản lý người dùng"
-                  kicker="HỆ SINH THÁI · NGƯỜI DÙNG"
                   description="Quản lý tài khoản Bệnh nhân và Người nhà trong hệ sinh thái DrFamilyOi."
                   icon={UsersRound}
                 />
@@ -104,21 +111,13 @@ function Shell({ user, onLogout }) {
             />
             <Route
               path="/pharmacists/suspension"
-              element={
-                <UnderDevelopment
-                  title="Quản lý dược sĩ"
-                  kicker="GIÁM SÁT · HÀNH NGHỀ"
-                  description="Theo dõi hiệu suất và trạng thái hành nghề của Dược sĩ DrFamilyOi."
-                  icon={Stethoscope}
-                />
-              }
+              element={<PharmacistManagement />}
             />
             <Route
               path="/payments"
               element={
                 <UnderDevelopment
                   title="Quản lý thanh toán"
-                  kicker="TÀI CHÍNH · ĐỐI SOÁT"
                   description="Đối soát toàn bộ giao dịch giữa Bệnh nhân, Người nhà và Dược sĩ."
                   icon={CreditCard}
                 />
@@ -129,7 +128,6 @@ function Shell({ user, onLogout }) {
               element={
                 <UnderDevelopment
                   title="Duyệt rút tiền"
-                  kicker="VÍ ĐIỆN TỬ · RÚT TIỀN"
                   description="Kiểm tra số dư và phê duyệt giao dịch rút tiền của Dược sĩ."
                   icon={WalletCards}
                 />
@@ -140,7 +138,6 @@ function Shell({ user, onLogout }) {
               element={
                 <UnderDevelopment
                   title="Kho tri thức AI (RAG)"
-                  kicker="TRÍ TUỆ NHÂN TẠO · RAG"
                   description="Quản lý tài liệu nền cho trợ lý AI và cảnh báo tương tác thuốc."
                   icon={Database}
                 />
@@ -151,7 +148,6 @@ function Shell({ user, onLogout }) {
               element={
                 <UnderDevelopment
                   title="Cấu hình AI"
-                  kicker="MÔ HÌNH · CẤU HÌNH"
                   description="Điều chỉnh mô hình suy luận và nguyên tắc phản hồi an toàn y khoa."
                   icon={Bot}
                 />
@@ -162,7 +158,6 @@ function Shell({ user, onLogout }) {
               element={
                 <UnderDevelopment
                   title="Khiếu nại & Hỗ trợ"
-                  kicker="CHĂM SÓC KHÁCH HÀNG"
                   description="Tiếp nhận, phân loại và phản hồi yêu cầu khiếu nại từ người dùng."
                   icon={MessageSquareWarning}
                 />
@@ -173,7 +168,6 @@ function Shell({ user, onLogout }) {
               element={
                 <UnderDevelopment
                   title="Dược thư quốc gia"
-                  kicker="CƠ SỞ DỮ LIỆU Y TẾ"
                   description="Quản lý cơ sở dữ liệu chuyên luận thuốc và hoạt chất."
                   icon={BookOpen}
                 />
@@ -184,7 +178,6 @@ function Shell({ user, onLogout }) {
               element={
                 <UnderDevelopment
                   title="Gửi thông báo hệ thống"
-                  kicker="TRUYỀN THÔNG NỘI BỘ"
                   description="Phát thông báo đẩy (FCM) đến Bệnh nhân, Người nhà hoặc Dược sĩ."
                   icon={BellRing}
                 />
