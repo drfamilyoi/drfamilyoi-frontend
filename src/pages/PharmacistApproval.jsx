@@ -1,5 +1,9 @@
 import { useEffect, useState } from 'react'
-import { getPharmacistApplications, reviewPharmacistApplication } from '../services/api'
+import {
+  getPharmacistApplications,
+  reviewPharmacistApplication,
+  requestChangesPharmacistApplication,
+} from '../services/api'
 import ApprovalHeader from '../components/pharmacist/ApprovalHeader'
 import ApprovalQueue from '../components/pharmacist/ApprovalQueue'
 import ApprovalDetail from '../components/pharmacist/ApprovalDetail'
@@ -27,6 +31,7 @@ export default function PharmacistApproval() {
   // Review confirmation modal state
   const [reviewModal, setReviewModal] = useState({
     open: false,
+    action: 'approve', // 'approve' | 'reject' | 'changes_requested'
     approve: true,
     notes: '',
     submitting: false,
@@ -87,6 +92,7 @@ export default function PharmacistApproval() {
   const counts = {
     ALL: allApps.length,
     PENDING: allApps.filter((a) => a.status === 'PENDING').length,
+    CHANGES_REQUESTED: allApps.filter((a) => a.status === 'CHANGES_REQUESTED').length,
     APPROVED: allApps.filter((a) => a.status === 'APPROVED').length,
     REJECTED: allApps.filter((a) => a.status === 'REJECTED').length,
   }
@@ -135,23 +141,52 @@ export default function PharmacistApproval() {
 
     setReviewModal((m) => ({ ...m, submitting: true }))
     try {
-      await reviewPharmacistApplication(selected.id, {
-        approve: reviewModal.approve,
-        notes: reviewModal.notes,
-      })
+      const isChangesRequested = reviewModal.action === 'changes_requested'
+      let newStatus = 'APPROVED'
 
-      const newStatus = reviewModal.approve ? 'APPROVED' : 'REJECTED'
-      setToast(
-        reviewModal.approve
-          ? `Đã phê duyệt hồ sơ Dược sĩ ${getAppName(selected)}.`
-          : `Đã từ chối hồ sơ Dược sĩ ${getAppName(selected)}.`
-      )
+      if (isChangesRequested) {
+        await requestChangesPharmacistApplication(selected.id, {
+          notes: reviewModal.notes,
+        })
+        newStatus = 'CHANGES_REQUESTED'
+        setToast(`Đã gửi yêu cầu bổ sung hồ sơ Dược sĩ ${getAppName(selected)}.`)
+      } else {
+        const isApprove = reviewModal.action === 'approve' || reviewModal.approve
+        await reviewPharmacistApplication(selected.id, {
+          approve: isApprove,
+          notes: reviewModal.notes,
+        })
+        newStatus = isApprove ? 'APPROVED' : 'REJECTED'
+        setToast(
+          isApprove
+            ? `Đã phê duyệt hồ sơ Dược sĩ ${getAppName(selected)}.`
+            : `Đã từ chối hồ sơ Dược sĩ ${getAppName(selected)}.`
+        )
+      }
 
       setAllApps((prev) =>
-        prev.map((item) => (item.id === selected.id ? { ...item, status: newStatus } : item))
+        prev.map((item) =>
+          item.id === selected.id
+            ? {
+                ...item,
+                status: newStatus,
+                rejection_reason: reviewModal.notes,
+                reviewed_at: new Date().toISOString(),
+              }
+            : item
+        )
       )
-      setSelected((prev) => (prev ? { ...prev, status: newStatus } : null))
-      setReviewModal({ open: false, approve: true, notes: '', submitting: false })
+      setSelected((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: newStatus,
+              rejection_reason: reviewModal.notes,
+              reviewed_at: new Date().toISOString(),
+            }
+          : null
+      )
+      setReviewModal({ open: false, action: 'approve', approve: true, notes: '', submitting: false })
       fetchApps()
     } catch (err) {
       alert(`Thao tác không thành công: ${err.message}`)
@@ -202,8 +237,8 @@ export default function PharmacistApproval() {
           selected={selected}
           filter={filter}
           onOpenDoc={handleOpenDoc}
-          onOpenReviewModal={({ approve, notes }) =>
-            setReviewModal({ open: true, approve, notes, submitting: false })
+          onOpenReviewModal={({ action = 'approve', approve = true, notes = '' }) =>
+            setReviewModal({ open: true, action, approve, notes, submitting: false })
           }
         />
       </div>

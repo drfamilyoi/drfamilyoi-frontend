@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import {
+  AlertCircle,
   Award,
   Building2,
   Check,
@@ -8,6 +9,7 @@ import {
   CreditCard,
   Eye,
   FileCheck,
+  FileEdit,
   Mail,
   ShieldCheck,
   XCircle,
@@ -280,62 +282,102 @@ export default function ApprovalDetail({
       {/* Action Bar */}
       <div className="pa-action-bar">
         {selected.status === 'APPROVED' && (
-          <>
-            <div className="pa-status-callout approved">
-              <CheckCircle2 style={{ width: 15, height: 15 }} />
-              <span>Hồ sơ đã được phê duyệt hợp lệ. Dược sĩ đã được cấp quyền tư vấn.</span>
+          <div
+            className="pa-status-callout approved"
+            style={{
+              width: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 8,
+              padding: '10px 14px',
+            }}
+          >
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              <CheckCircle2 style={{ width: 16, height: 16, flexShrink: 0 }} />
+              <span style={{ fontWeight: 500 }}>
+                Hồ sơ đã được phê duyệt hợp lệ. Dược sĩ đã được cấp quyền tư vấn.
+              </span>
             </div>
-            <button
-              type="button"
-              className="btn secondary"
-              style={{
-                marginLeft: 'auto',
-                color: 'var(--red)',
-                borderColor: '#e3c5c3',
-                fontSize: 12,
-                height: 34,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-              }}
-              onClick={() => onOpenReviewModal({ approve: false, notes: '' })}
-              title="Chuyển trạng thái hồ sơ sang từ chối"
-            >
-              <XCircle style={{ width: 14, height: 14 }} /> Thu hồi / Từ chối hồ sơ
-            </button>
-          </>
+            {(selected.reviewed_at || selected.approved_at || selected.updated_at || selected.created_at) && (
+              <span
+                style={{
+                  fontSize: 12,
+                  color: '#2e5b30',
+                  opacity: 0.9,
+                  fontWeight: 500,
+                  background: 'rgba(255,255,255,0.6)',
+                  padding: '3px 8px',
+                  borderRadius: 4,
+                }}
+              >
+                Thời gian duyệt: {fmtDate(selected.reviewed_at || selected.approved_at || selected.updated_at || selected.created_at)}
+              </span>
+            )}
+          </div>
+        )}
+
+        {selected.status === 'CHANGES_REQUESTED' && (
+          <div
+            className="pa-status-callout changes"
+            style={{
+              width: '100%',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'flex-start',
+              gap: 6,
+              padding: '12px 16px',
+            }}
+          >
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              <AlertCircle style={{ width: 16, height: 16, color: '#b45309', flexShrink: 0 }} />
+              <strong style={{ color: '#92400e', fontWeight: 600 }}>
+                Hồ sơ đang chờ Dược sĩ cập nhật bổ sung thông tin.
+              </strong>
+            </div>
+            {selected.rejection_reason && (
+              <span style={{ fontSize: 12.5, color: '#78350f', paddingLeft: 24, lineHeight: 1.4 }}>
+                Nội dung yêu cầu: <em>"{selected.rejection_reason}"</em>
+              </span>
+            )}
+            {(selected.reviewed_at || selected.updated_at) && (
+              <span style={{ fontSize: 11.5, color: '#92400e', paddingLeft: 24, opacity: 0.85 }}>
+                Gửi yêu cầu lúc: {fmtDate(selected.reviewed_at || selected.updated_at)}
+              </span>
+            )}
+          </div>
         )}
 
         {selected.status === 'REJECTED' && (
-          <>
-            <div className="pa-status-callout rejected">
-              <XCircle style={{ width: 15, height: 15 }} />
-              <span>Hồ sơ này đã bị từ chối phê duyệt.</span>
+          <div
+            className="pa-status-callout rejected"
+            style={{
+              width: '100%',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'flex-start',
+              gap: 6,
+              padding: '12px 16px',
+            }}
+          >
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              <XCircle style={{ width: 16, height: 16, flexShrink: 0 }} />
+              <strong style={{ color: '#991b1b', fontWeight: 600 }}>
+                Hồ sơ này đã bị từ chối phê duyệt.
+              </strong>
             </div>
-            <button
-              type="button"
-              className="btn secondary"
-              style={{
-                marginLeft: 'auto',
-                color: '#39713b',
-                borderColor: '#bbd0b9',
-                fontSize: 12,
-                height: 34,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-              }}
-              onClick={() =>
-                onOpenReviewModal({
-                  approve: true,
-                  notes: 'Đã xác thực lại và chấp thuận hồ sơ.',
-                })
-              }
-              title="Phê duyệt lại hồ sơ này"
-            >
-              <CheckCircle2 style={{ width: 14, height: 14 }} /> Phê duyệt lại hồ sơ
-            </button>
-          </>
+            {selected.rejection_reason && (
+              <span style={{ fontSize: 12.5, color: '#991b1b', paddingLeft: 24, lineHeight: 1.4 }}>
+                Lý do từ chối: <em>"{selected.rejection_reason}"</em>
+              </span>
+            )}
+            {(selected.reviewed_at || selected.updated_at) && (
+              <span style={{ fontSize: 11.5, color: '#991b1b', paddingLeft: 24, opacity: 0.85 }}>
+                Thời gian từ chối: {fmtDate(selected.reviewed_at || selected.updated_at)}
+              </span>
+            )}
+          </div>
         )}
 
         {selected.status === 'PENDING' && (
@@ -343,14 +385,26 @@ export default function ApprovalDetail({
             <span style={{ fontSize: 12, color: 'var(--muted)' }}>
               Vui lòng đối chiếu kỹ CCHN và giấy tờ trước khi phê duyệt.
             </span>
-            <div style={{ display: 'flex', gap: 10, marginLeft: 'auto' }}>
+            <div style={{ display: 'flex', gap: 8, marginLeft: 'auto', flexWrap: 'wrap' }}>
               <button
                 type="button"
                 className="btn secondary"
                 style={{ color: 'var(--red)', borderColor: '#e3c5c3' }}
-                onClick={() => onOpenReviewModal({ approve: false, notes: '' })}
+                onClick={() => onOpenReviewModal({ action: 'reject', approve: false, notes: '' })}
               >
                 <XCircle className="icon-sm" aria-hidden="true" /> Từ chối
+              </button>
+              <button
+                type="button"
+                className="btn secondary"
+                style={{
+                  color: '#b45309',
+                  borderColor: '#fde68a',
+                  background: '#fffbeb',
+                }}
+                onClick={() => onOpenReviewModal({ action: 'changes_requested', notes: '' })}
+              >
+                <FileEdit className="icon-sm" aria-hidden="true" /> Yêu cầu bổ sung
               </button>
               <button
                 type="button"
@@ -358,6 +412,7 @@ export default function ApprovalDetail({
                 style={{ background: '#39713b', borderColor: '#39713b', color: '#fff' }}
                 onClick={() =>
                   onOpenReviewModal({
+                    action: 'approve',
                     approve: true,
                     notes: 'Hồ sơ hợp lệ, đã xác thực CCHN.',
                   })

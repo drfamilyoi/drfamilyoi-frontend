@@ -4,6 +4,7 @@ export default function ApprovalHeader({ filter, onTabChange, counts, onRefresh 
   const tabs = [
     ['ALL', 'Tất cả', counts.ALL],
     ['PENDING', 'Chờ duyệt', counts.PENDING],
+    ['CHANGES_REQUESTED', 'Cần bổ sung', counts.CHANGES_REQUESTED],
     ['APPROVED', 'Đã duyệt', counts.APPROVED],
     ['REJECTED', 'Từ chối', counts.REJECTED],
   ]

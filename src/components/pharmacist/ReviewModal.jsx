@@ -1,3 +1,5 @@
+import { X } from 'lucide-react'
+
 export default function ReviewModal({
   modalState,
   applicantName,
@@ -6,6 +8,36 @@ export default function ReviewModal({
   onClose,
 }) {
   if (!modalState.open) return null
+
+  const isChangesRequested = modalState.action === 'changes_requested'
+  const isApprove = modalState.action === 'approve' || (!isChangesRequested && modalState.approve)
+  const isReject = modalState.action === 'reject' || (!isChangesRequested && !modalState.approve)
+
+  let kickerText = 'XÁC NHẬN PHÊ DUYỆT'
+  let kickerColor = '#39713b'
+  let titleText = 'Phê duyệt hồ sơ Dược sĩ?'
+  let buttonText = 'Xác nhận duyệt'
+  let buttonBg = '#39713b'
+  let placeholderText = 'Ví dụ: Đã đối chiếu CCHN hợp lệ trên hệ thống Sở Y tế.'
+  let isRequired = false
+
+  if (isChangesRequested) {
+    kickerText = 'YÊU CẦU BỔ SUNG HỒ SƠ'
+    kickerColor = '#b45309'
+    titleText = 'Yêu cầu Dược sĩ bổ sung hồ sơ?'
+    buttonText = 'Gửi yêu cầu bổ sung'
+    buttonBg = '#b45309'
+    placeholderText = 'Ví dụ: Ảnh chụp mặt sau CCCD bị mờ không rõ số, vui lòng chụp lại rõ nét hơn.'
+    isRequired = true
+  } else if (isReject) {
+    kickerText = 'XÁC NHẬN TỪ CHỐI'
+    kickerColor = 'var(--red)'
+    titleText = 'Từ chối hồ sơ Dược sĩ?'
+    buttonText = 'Xác nhận từ chối'
+    buttonBg = 'var(--red)'
+    placeholderText = 'Ví dụ: CCHN không hợp lệ hoặc thông tin không trùng khớp.'
+    isRequired = true
+  }
 
   return (
     <div
@@ -28,27 +60,56 @@ export default function ReviewModal({
         className="panel"
         onClick={(e) => e.stopPropagation()}
         style={{
-          maxWidth: 480,
+          maxWidth: 490,
           width: '100%',
           background: '#fff',
           borderRadius: 10,
           padding: 24,
           boxShadow: '0 24px 48px rgba(0,0,0,0.25)',
+          position: 'relative',
         }}
       >
-        <div className="kicker" style={{ color: modalState.approve ? '#39713b' : 'var(--red)' }}>
-          {modalState.approve ? 'XÁC NHẬN PHÊ DUYỆT' : 'XÁC NHẬN TỪ CHỐI'}
+        <button
+          type="button"
+          className="icon-btn close"
+          style={{
+            position: 'absolute',
+            right: 14,
+            top: 14,
+            width: 28,
+            height: 28,
+            border: 0,
+            borderRadius: '50%',
+            background: 'var(--paper)',
+            cursor: 'pointer',
+            display: 'grid',
+            placeItems: 'center',
+            color: 'var(--muted)',
+          }}
+          disabled={modalState.submitting}
+          onClick={onClose}
+          aria-label="Đóng"
+        >
+          <X style={{ width: 15, height: 15 }} />
+        </button>
+
+        <div className="kicker" style={{ color: kickerColor }}>
+          {kickerText}
         </div>
-        <h2 style={{ fontSize: 18, margin: '6px 0 10px', color: 'var(--forest)' }}>
-          {modalState.approve ? 'Phê duyệt hồ sơ Dược sĩ?' : 'Từ chối hồ sơ Dược sĩ?'}
+        <h2 style={{ fontSize: 18, margin: '6px 0 8px', color: 'var(--forest)' }}>
+          {titleText}
         </h2>
         <p style={{ fontSize: 13, color: 'var(--muted)', margin: '0 0 16px' }}>
           Dược sĩ: <span style={{ color: 'var(--ink)', fontWeight: 500 }}>{applicantName}</span>
         </p>
 
         <label style={{ display: 'block', marginBottom: 16 }}>
-          <span style={{ display: 'block', fontSize: 12, fontWeight: 500, marginBottom: 6 }}>
-            Ghi chú thẩm định {modalState.approve ? '(tùy chọn)' : '(bắt buộc)'}:
+          <span style={{ display: 'block', fontSize: 12.5, fontWeight: 500, marginBottom: 6 }}>
+            {isChangesRequested
+              ? 'Nội dung yêu cầu bổ sung (bắt buộc):'
+              : isReject
+              ? 'Lý do từ chối hồ sơ (bắt buộc):'
+              : 'Ghi chú thẩm định (tùy chọn):'}
           </span>
           <textarea
             rows={3}
@@ -60,14 +121,10 @@ export default function ReviewModal({
               borderRadius: 6,
               resize: 'vertical',
             }}
-            placeholder={
-              modalState.approve
-                ? 'Ví dụ: Đã đối chiếu CCHN hợp lệ trên hệ thống Sở Y tế.'
-                : 'Ví dụ: CCHN không hợp lệ hoặc ảnh chụp mờ không rõ số.'
-            }
+            placeholder={placeholderText}
             value={modalState.notes}
             onChange={(e) => onChangeNotes(e.target.value)}
-            required={!modalState.approve}
+            required={isRequired}
           />
         </label>
 
@@ -85,16 +142,12 @@ export default function ReviewModal({
             className="btn"
             disabled={modalState.submitting}
             style={{
-              background: modalState.approve ? '#39713b' : 'var(--red)',
-              borderColor: modalState.approve ? '#39713b' : 'var(--red)',
+              background: buttonBg,
+              borderColor: buttonBg,
               color: '#fff',
             }}
           >
-            {modalState.submitting
-              ? 'Đang xử lý...'
-              : modalState.approve
-              ? 'Xác nhận duyệt'
-              : 'Xác nhận từ chối'}
+            {modalState.submitting ? 'Đang xử lý...' : buttonText}
           </button>
         </div>
       </form>

@@ -1,4 +1,4 @@
-import { CheckCircle2, Clock, HelpCircle, XCircle } from 'lucide-react'
+import { AlertCircle, CheckCircle2, Clock, HelpCircle, XCircle } from 'lucide-react'
 import { supabase } from '../../services/supabase'
 
 /**
@@ -22,6 +22,8 @@ export function getStatusMeta(status) {
   switch (status) {
     case 'PENDING':
       return { label: 'Chờ duyệt', cls: 'warning', Icon: Clock }
+    case 'CHANGES_REQUESTED':
+      return { label: 'Cần bổ sung', cls: 'changes', Icon: AlertCircle }
     case 'APPROVED':
       return { label: 'Đã duyệt', cls: 'positive', Icon: CheckCircle2 }
     case 'REJECTED':

@@ -8,6 +8,7 @@ import {
 import PharmacistStats from '../components/pharmacist-mgmt/PharmacistStats'
 import PharmacistTable from '../components/pharmacist-mgmt/PharmacistTable'
 import PharmacistActionModal from '../components/pharmacist-mgmt/PharmacistActionModal'
+import PharmacistDetailModal from '../components/pharmacist-mgmt/PharmacistDetailModal'
 
 /**
  * PharmacistManagement Page
@@ -26,12 +27,18 @@ export default function PharmacistManagement() {
   const [error, setError] = useState(null)
   const [toast, setToast] = useState(null)
 
-  // Modal confirmation state
+  // Modal confirmation state (Tạm ngưng / Kích hoạt)
   const [actionModal, setActionModal] = useState({
     open: false,
     type: 'suspend', // 'suspend' | 'activate'
     pharmacist: null,
     submitting: false,
+  })
+
+  // Modal xem chi tiết hồ sơ & ảnh file
+  const [detailModal, setDetailModal] = useState({
+    open: false,
+    pharmacist: null,
   })
 
   // Tải danh sách dược sĩ và thống kê trực tiếp từ API backend
@@ -177,6 +184,7 @@ export default function PharmacistManagement() {
         pharmacists={pharmacists}
         loading={loading}
         onAction={handleOpenAction}
+        onDetail={(pharmacist) => setDetailModal({ open: true, pharmacist })}
       />
 
       {/* ── Modal xác nhận Tạm ngưng / Kích hoạt (Screen 21.1 & 21.2) ── */}
@@ -187,6 +195,16 @@ export default function PharmacistManagement() {
         submitting={actionModal.submitting}
         onConfirm={handleConfirmAction}
         onClose={() => setActionModal((m) => ({ ...m, open: false }))}
+      />
+
+      {/* ── Modal Xem chi tiết hồ sơ & Hiển thị ảnh file ── */}
+      <PharmacistDetailModal
+        open={detailModal.open}
+        pharmacist={detailModal.pharmacist}
+        onClose={() => setDetailModal({ open: false, pharmacist: null })}
+        onAction={(pharmacist, actionType) => {
+          handleOpenAction(pharmacist, actionType)
+        }}
       />
     </>
   )

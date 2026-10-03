@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Building2, Search, Stethoscope, UserCheck, UserX } from 'lucide-react'
+import { Building2, Eye, Search, Stethoscope, UserCheck, UserX } from 'lucide-react'
 
 function getInitials(name = '') {
   const parts = name.trim().split(/\s+/)
@@ -16,6 +16,7 @@ export default function PharmacistTable({
   pharmacists = [],
   loading = false,
   onAction, // (pharmacist, 'suspend' | 'activate') => void
+  onDetail, // (pharmacist) => void
 }) {
   const [search, setSearch] = useState('')
   const [specialtyFilter, setSpecialtyFilter] = useState('ALL')
@@ -122,12 +123,12 @@ export default function PharmacistTable({
         <table>
           <thead>
             <tr>
-              <th style={{ width: '28%' }}>DƯỢC SĨ</th>
-              <th style={{ width: '22%' }}>CCHN & NƠI CÔNG TÁC</th>
-              <th style={{ width: '24%' }}>CHUYÊN MÔN & KN</th>
-              <th style={{ width: '12%' }}>TRỰC TUYẾN</th>
-              <th style={{ width: '14%' }}>TRẠNG THÁI</th>
-              <th style={{ textAlign: 'right', width: '10%' }}>THAO TÁC</th>
+              <th style={{ width: '25%' }}>DƯỢC SĨ</th>
+              <th style={{ width: '20%' }}>CCHN & NƠI CÔNG TÁC</th>
+              <th style={{ width: '21%' }}>CHUYÊN MÔN & KN</th>
+              <th style={{ width: '11%' }}>TRỰC TUYẾN</th>
+              <th style={{ width: '11%' }}>TRẠNG THÁI</th>
+              <th style={{ textAlign: 'right', width: '12%', minWidth: 165 }}>THAO TÁC</th>
             </tr>
           </thead>
           <tbody>
@@ -297,39 +298,66 @@ export default function PharmacistTable({
                       )}
                     </td>
 
-                    {/* Cột 6: Thao tác (Kích hoạt hoặc Tạm ngưng) */}
-                    <td style={{ textAlign: 'right' }}>
-                      {isSuspended ? (
+                    {/* Cột 6: Thao tác (Xem chi tiết + Kích hoạt hoặc Tạm ngưng) */}
+                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, justifyContent: 'flex-end' }}>
                         <button
                           type="button"
-                          className="link green"
+                          className="link"
                           style={{
                             fontSize: 12.5,
                             fontWeight: 600,
                             display: 'inline-flex',
                             alignItems: 'center',
                             gap: 4,
+                            color: 'var(--forest)',
+                            textDecoration: 'none',
+                            padding: '3px 8px',
+                            borderRadius: 4,
+                            background: '#eef4ed',
+                            border: '1px solid #d4e2d3',
+                            marginRight: 0,
                           }}
-                          onClick={() => onAction(p, 'activate')}
+                          onClick={() => onDetail && onDetail(p)}
+                          title="Xem chi tiết thông tin hồ sơ và ảnh file đính kèm"
                         >
-                          <UserCheck style={{ width: 13, height: 13 }} /> Kích hoạt
+                          <Eye style={{ width: 13, height: 13 }} /> Chi tiết
                         </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="link red"
-                          style={{
-                            fontSize: 12.5,
-                            fontWeight: 600,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 4,
-                          }}
-                          onClick={() => onAction(p, 'suspend')}
-                        >
-                          <UserX style={{ width: 13, height: 13 }} /> Tạm ngưng
-                        </button>
-                      )}
+
+                        {isSuspended ? (
+                          <button
+                            type="button"
+                            className="link green"
+                            style={{
+                              fontSize: 12.5,
+                              fontWeight: 600,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 4,
+                              marginRight: 0,
+                            }}
+                            onClick={() => onAction(p, 'activate')}
+                          >
+                            <UserCheck style={{ width: 13, height: 13 }} /> Kích hoạt
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="link red"
+                            style={{
+                              fontSize: 12.5,
+                              fontWeight: 600,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 4,
+                              marginRight: 0,
+                            }}
+                            onClick={() => onAction(p, 'suspend')}
+                          >
+                            <UserX style={{ width: 13, height: 13 }} /> Tạm ngưng
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 )
