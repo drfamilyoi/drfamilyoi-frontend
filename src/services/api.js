@@ -54,13 +54,15 @@ export const getPharmacistApplications = async (params = {}) => {
   // If status is ALL or empty, backend defaultValue is PENDING, so we fetch all statuses in parallel
   if (!params.status || params.status === 'ALL') {
     try {
-      const [pending, approved, rejected] = await Promise.all([
+      const [pending, changesRequested, approved, rejected] = await Promise.all([
         api.get('/admin/pharmacist-applications', { params: { status: 'PENDING' } }).catch(() => []),
+        api.get('/admin/pharmacist-applications', { params: { status: 'CHANGES_REQUESTED' } }).catch(() => []),
         api.get('/admin/pharmacist-applications', { params: { status: 'APPROVED' } }).catch(() => []),
         api.get('/admin/pharmacist-applications', { params: { status: 'REJECTED' } }).catch(() => []),
       ])
       const combined = [
         ...(Array.isArray(pending) ? pending : pending?.content || []),
+        ...(Array.isArray(changesRequested) ? changesRequested : changesRequested?.content || []),
         ...(Array.isArray(approved) ? approved : approved?.content || []),
         ...(Array.isArray(rejected) ? rejected : rejected?.content || []),
       ]
@@ -76,6 +78,33 @@ export const getPharmacistApplications = async (params = {}) => {
 
 export const reviewPharmacistApplication = (id, { approve, notes }) =>
   api.post(`/admin/pharmacist-applications/${id}/review`, { approve: Boolean(approve), notes: notes || '' })
+
+export const requestChangesPharmacistApplication = async (id, { notes }) => {
+  try {
+    return await api.post(`/admin/pharmacist-applications/${id}/request-changes`, { notes: notes || '' })
+  } catch (err) {
+    if (err.message?.includes('404') || err.response?.status === 404) {
+      return await api.post(`/admin/pharmacist-application/${id}/request-changes`, { notes: notes || '' })
+    }
+    throw err
+  }
+}
+
+// ──────────────────────────────────────────
+// Pharmacist Management (Quản lý dược sĩ)
+// ──────────────────────────────────────────
+export const getPharmacists = () => api.get('/admin/pharmacists')
+
+export const getPharmacistDetail = (id) => api.get(`/admin/pharmacists/${id}`)
+
+export const activatePharmacist = (id) =>
+  api.post(`/admin/pharmacists/${id}/activate`)
+
+export const suspendPharmacist = (id, reason = '') =>
+  api.post(`/admin/pharmacists/${id}/suspend`, {
+    reason: reason || '',
+    suspension_reason: reason || '',
+  })
 
 export default api
 

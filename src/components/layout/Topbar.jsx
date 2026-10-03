@@ -14,7 +14,11 @@ function fmtCurrentDate() {
  * Topbar component
  * Thanh tiêu đề trên cùng chứa breadcrumb thương hiệu, tìm kiếm nhanh và thông báo.
  */
-export default function Topbar({ currentTitle = 'Dashboard', onToggleSidebar }) {
+export default function Topbar({
+  parentGroup = 'TỔNG QUAN',
+  currentTitle = 'Dashboard',
+  onToggleSidebar,
+}) {
   return (
     <header className="topbar">
       <button
@@ -27,7 +31,7 @@ export default function Topbar({ currentTitle = 'Dashboard', onToggleSidebar }) 
       </button>
 
       <div className="crumb" aria-label="Đường dẫn trang">
-        <span>DRFAMILYOI</span>
+        <span>{parentGroup}</span>
         <b aria-hidden="true">/</b>
         <strong>{currentTitle}</strong>
       </div>
