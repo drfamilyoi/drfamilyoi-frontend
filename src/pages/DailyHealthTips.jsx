@@ -1,0 +1,339 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Edit3,
+  ImagePlus,
+  Lightbulb,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react'
+import {
+  createDailyTip,
+  deleteDailyTip,
+  listDailyTips,
+  setDailyTipActive,
+  updateDailyTip,
+  validateTipImage,
+} from '../services/healthTipsService'
+import './DailyHealthTips.css'
+
+const emptyForm = {
+  title: '',
+  content: '',
+  isActive: true,
+  imageFile: null,
+  currentImageUrl: null,
+  removeImage: false,
+}
+
+function friendlyError(error) {
+  const message = error?.message || ''
+  if (/row-level security|permission denied/i.test(message)) {
+    return 'Bạn không có quyền quản lý mẹo sức khỏe. Hãy kiểm tra tài khoản Admin và migration 040.'
+  }
+  if (/bucket.*not found/i.test(message)) {
+    return 'Kho ảnh chưa được tạo. Hãy chạy migration 040 trên Supabase.'
+  }
+  return message || 'Không thể hoàn tất thao tác. Vui lòng thử lại.'
+}
+
+function formatDate(value) {
+  if (!value) return '—'
+  return new Intl.DateTimeFormat('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(value))
+}
+
+export default function DailyHealthTips() {
+  const [tips, setTips] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState('all')
+  const [editing, setEditing] = useState(undefined)
+  const [form, setForm] = useState(emptyForm)
+  const [previewUrl, setPreviewUrl] = useState(null)
+  const [saving, setSaving] = useState(false)
+  const [busyId, setBusyId] = useState(null)
+  const [deleting, setDeleting] = useState(null)
+  const [notice, setNotice] = useState('')
+  const fileInputRef = useRef(null)
+
+  const load = async () => {
+    setLoading(true)
+    setError('')
+    try {
+      setTips(await listDailyTips())
+    } catch (caught) {
+      setError(friendlyError(caught))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    let active = true
+    listDailyTips()
+      .then((data) => {
+        if (active) setTips(data)
+      })
+      .catch((caught) => {
+        if (active) setError(friendlyError(caught))
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => () => {
+    if (previewUrl?.startsWith('blob:')) URL.revokeObjectURL(previewUrl)
+  }, [previewUrl])
+
+  const filteredTips = useMemo(() => {
+    const normalized = query.trim().toLocaleLowerCase('vi')
+    return tips.filter((tip) => {
+      if (filter === 'active' && !tip.is_active) return false
+      if (filter === 'inactive' && tip.is_active) return false
+      if (!normalized) return true
+      return `${tip.title} ${tip.content}`.toLocaleLowerCase('vi').includes(normalized)
+    })
+  }, [filter, query, tips])
+
+  const openCreate = () => {
+    setEditing(null)
+    setForm(emptyForm)
+    setPreviewUrl(null)
+  }
+
+  const openEdit = (tip) => {
+    setEditing(tip)
+    setForm({
+      title: tip.title,
+      content: tip.content,
+      isActive: tip.is_active,
+      imageFile: null,
+      currentImageUrl: tip.image_url,
+      removeImage: false,
+    })
+    setPreviewUrl(tip.image_url)
+  }
+
+  const closeEditor = () => {
+    setEditing(undefined)
+    setForm(emptyForm)
+    setPreviewUrl(null)
+    if (fileInputRef.current) fileInputRef.current.value = ''
+  }
+
+  const chooseImage = (event) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+    try {
+      validateTipImage(file)
+      setError('')
+      setForm((current) => ({ ...current, imageFile: file, removeImage: false }))
+      setPreviewUrl(URL.createObjectURL(file))
+    } catch (caught) {
+      event.target.value = ''
+      setError(friendlyError(caught))
+    }
+  }
+
+  const removeSelectedImage = () => {
+    setForm((current) => ({
+      ...current,
+      imageFile: null,
+      removeImage: Boolean(current.currentImageUrl),
+    }))
+    setPreviewUrl(null)
+    if (fileInputRef.current) fileInputRef.current.value = ''
+  }
+
+  const submit = async (event) => {
+    event.preventDefault()
+    if (!form.title.trim() || !form.content.trim()) {
+      setError('Vui lòng nhập tiêu đề và nội dung mẹo sức khỏe.')
+      return
+    }
+    setSaving(true)
+    setError('')
+    try {
+      const saved = editing
+        ? await updateDailyTip(editing.id, form)
+        : await createDailyTip(form)
+      setTips((current) => editing
+        ? current.map((tip) => (tip.id === saved.id ? saved : tip))
+        : [saved, ...current])
+      setNotice(editing ? 'Đã cập nhật mẹo sức khỏe.' : 'Đã tạo mẹo sức khỏe mới.')
+      closeEditor()
+    } catch (caught) {
+      setError(friendlyError(caught))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const toggleActive = async (tip) => {
+    setBusyId(tip.id)
+    setError('')
+    try {
+      const saved = await setDailyTipActive(tip.id, !tip.is_active)
+      setTips((current) => current.map((item) => (item.id === saved.id ? saved : item)))
+      setNotice(saved.is_active ? 'Mẹo đã được đưa lại vào vòng hiển thị.' : 'Mẹo đã được ẩn khỏi các ngày tiếp theo.')
+    } catch (caught) {
+      setError(friendlyError(caught))
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const confirmDelete = async () => {
+    if (!deleting) return
+    setBusyId(deleting.id)
+    setError('')
+    try {
+      await deleteDailyTip(deleting)
+      setTips((current) => current.filter((tip) => tip.id !== deleting.id))
+      setNotice('Đã xóa vĩnh viễn mẹo sức khỏe.')
+      setDeleting(null)
+    } catch (caught) {
+      setError(friendlyError(caught))
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const activeCount = tips.filter((tip) => tip.is_active).length
+  const editorOpen = editing !== undefined
+
+  return (
+    <>
+      <header className="page-header">
+        <div>
+          <div className="kicker">QUẢN LÝ NỘI DUNG · DFOI-216</div>
+          <h1>Mẹo sức khỏe hằng ngày</h1>
+          <p>Tạo nội dung ngắn, hữu ích để hiển thị mỗi ngày trong ứng dụng DrFamilyOi.</p>
+        </div>
+        <button className="btn" type="button" onClick={openCreate}>
+          <Plus aria-hidden="true" /> Thêm mẹo mới
+        </button>
+      </header>
+
+      {error && <div className="error-strip" role="alert"><AlertTriangle /> {error}</div>}
+      {notice && (
+        <div className="tips-notice" role="status">
+          <CheckCircle2 aria-hidden="true" /> {notice}
+          <button type="button" onClick={() => setNotice('')} aria-label="Đóng thông báo"><X /></button>
+        </div>
+      )}
+
+      <section className="tips-summary" aria-label="Tổng quan mẹo sức khỏe">
+        <article><small>TỔNG SỐ MẸO</small><strong>{tips.length}</strong><span>Nội dung đã tạo</span></article>
+        <article><small>ĐANG HOẠT ĐỘNG</small><strong>{activeCount}</strong><span>Có thể được chọn mỗi ngày</span></article>
+        <article><small>TẠM ẨN</small><strong>{tips.length - activeCount}</strong><span>Vẫn được lưu trong hệ thống</span></article>
+      </section>
+
+      <section className="panel tips-panel">
+        <div className="tips-toolbar">
+          <label className="search">
+            <Search aria-hidden="true" />
+            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tìm theo tiêu đề hoặc nội dung…" />
+          </label>
+          <select value={filter} onChange={(event) => setFilter(event.target.value)} aria-label="Lọc trạng thái">
+            <option value="all">Tất cả trạng thái</option>
+            <option value="active">Đang hoạt động</option>
+            <option value="inactive">Tạm ẩn</option>
+          </select>
+          <button className="icon-btn" type="button" onClick={load} title="Tải lại" aria-label="Tải lại danh sách">
+            <RefreshCw className={loading ? 'tips-spin' : ''} />
+          </button>
+        </div>
+
+        {loading ? (
+          <div className="tips-state"><RefreshCw className="tips-spin" /><strong>Đang tải nội dung…</strong></div>
+        ) : filteredTips.length === 0 ? (
+          <div className="tips-state"><Lightbulb /><strong>Chưa có mẹo phù hợp</strong><span>Thêm mẹo đầu tiên hoặc thay đổi bộ lọc.</span></div>
+        ) : (
+          <div className="tips-grid">
+            {filteredTips.map((tip) => (
+              <article className={`tip-card ${tip.is_active ? '' : 'inactive'}`} key={tip.id}>
+                <div className="tip-image">
+                  {tip.image_url ? <img src={tip.image_url} alt="" /> : <Lightbulb aria-hidden="true" />}
+                  <span className={`tip-state ${tip.is_active ? 'active' : ''}`}>{tip.is_active ? 'Đang hoạt động' : 'Tạm ẩn'}</span>
+                </div>
+                <div className="tip-body">
+                  <small>CẬP NHẬT {formatDate(tip.updated_at || tip.created_at)}</small>
+                  <h2>{tip.title}</h2>
+                  <p>{tip.content}</p>
+                </div>
+                <footer>
+                  <button type="button" className="tip-toggle" disabled={busyId === tip.id} onClick={() => toggleActive(tip)}>
+                    <span className={tip.is_active ? 'on' : ''}><i /></span>{tip.is_active ? 'Đang bật' : 'Đang tắt'}
+                  </button>
+                  <div>
+                    <button type="button" className="icon-btn" onClick={() => openEdit(tip)} title="Chỉnh sửa" aria-label={`Chỉnh sửa ${tip.title}`}><Edit3 /></button>
+                    <button type="button" className="icon-btn danger" onClick={() => setDeleting(tip)} title="Xóa" aria-label={`Xóa ${tip.title}`}><Trash2 /></button>
+                  </div>
+                </footer>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {editorOpen && (
+        <div className="backdrop tips-dialog-bg" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && closeEditor()}>
+          <section className="tips-editor" role="dialog" aria-modal="true" aria-labelledby="tips-editor-title">
+            <header>
+              <div><span>{editing ? 'CHỈNH SỬA NỘI DUNG' : 'NỘI DUNG MỚI'}</span><h2 id="tips-editor-title">{editing ? 'Cập nhật mẹo sức khỏe' : 'Thêm mẹo sức khỏe'}</h2></div>
+              <button className="icon-btn" type="button" onClick={closeEditor} aria-label="Đóng"><X /></button>
+            </header>
+            {error && <div className="tips-editor-error" role="alert"><AlertTriangle /> {error}</div>}
+            <form onSubmit={submit}>
+              <label>Tiêu đề <span>{form.title.length}/120</span>
+                <input maxLength="120" value={form.title} onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))} placeholder="Ví dụ: Đứng dậy sau khi ngồi lâu" autoFocus />
+              </label>
+              <label>Nội dung <span>{form.content.length}/2000</span>
+                <textarea maxLength="2000" rows="8" value={form.content} onChange={(event) => setForm((current) => ({ ...current, content: event.target.value }))} placeholder="Viết nội dung ngắn gọn, dễ hiểu và phù hợp với người dùng…" />
+              </label>
+              <div className="tips-upload">
+                <div className="tips-upload-label"><strong>Ảnh minh họa</strong><small>Không bắt buộc · JPG, PNG, WEBP hoặc GIF · tối đa 5 MB</small></div>
+                {previewUrl ? (
+                  <div className="tips-image-preview"><img src={previewUrl} alt="Xem trước ảnh mẹo sức khỏe" /><button type="button" onClick={removeSelectedImage}><Trash2 /> Xóa ảnh</button></div>
+                ) : (
+                  <button className="tips-file-button" type="button" onClick={() => fileInputRef.current?.click()}><ImagePlus /><strong>Chọn ảnh từ máy</strong><span>Ảnh ngang sẽ hiển thị đẹp nhất</span></button>
+                )}
+                <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={chooseImage} hidden />
+                {previewUrl && <button className="tips-change-image" type="button" onClick={() => fileInputRef.current?.click()}>Chọn ảnh khác</button>}
+              </div>
+              <label className="tips-active-check"><input type="checkbox" checked={form.isActive} onChange={(event) => setForm((current) => ({ ...current, isActive: event.target.checked }))} /><span><strong>Đưa vào vòng hiển thị hằng ngày</strong><small>Có thể tắt sau mà không xóa nội dung.</small></span></label>
+              <footer><button className="btn secondary" type="button" onClick={closeEditor}>Hủy</button><button className="btn" type="submit" disabled={saving}>{saving ? 'Đang lưu…' : editing ? 'Lưu thay đổi' : 'Tạo mẹo'}</button></footer>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {deleting && (
+        <div className="backdrop" role="presentation">
+          <section className="modal" role="alertdialog" aria-modal="true" aria-labelledby="delete-tip-title">
+            <div className="modal-icon red"><Trash2 /></div>
+            <h2 id="delete-tip-title">Xóa vĩnh viễn mẹo?</h2>
+            <p>“{deleting.title}” và ảnh do hệ thống quản lý sẽ bị xóa. Thao tác này không thể hoàn tác.</p>
+            <div><button className="btn secondary" type="button" onClick={() => setDeleting(null)}>Hủy</button><button className="btn red-btn" type="button" disabled={busyId === deleting.id} onClick={confirmDelete}>{busyId === deleting.id ? 'Đang xóa…' : 'Xóa vĩnh viễn'}</button></div>
+          </section>
+        </div>
+      )}
+    </>
+  )
+}
