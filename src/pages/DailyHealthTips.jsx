@@ -33,10 +33,10 @@ const emptyForm = {
 function friendlyError(error) {
   const message = error?.message || ''
   if (/row-level security|permission denied/i.test(message)) {
-    return 'Bạn không có quyền quản lý mẹo sức khỏe. Hãy kiểm tra tài khoản Admin và migration 040.'
+    return 'Bạn không có quyền quản lý mẹo sức khỏe. Hãy kiểm tra tài khoản Admin và migration 051.'
   }
   if (/bucket.*not found/i.test(message)) {
-    return 'Kho ảnh chưa được tạo. Hãy chạy migration 040 trên Supabase.'
+    return 'Kho ảnh chưa được tạo. Hãy chạy migration 051 trên Supabase.'
   }
   return message || 'Không thể hoàn tất thao tác. Vui lòng thử lại.'
 }
