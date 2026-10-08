@@ -32,6 +32,7 @@ export default function PharmacistManagement() {
     open: false,
     type: 'suspend', // 'suspend' | 'activate'
     pharmacist: null,
+    defaultReason: '',
     submitting: false,
   })
 
@@ -83,11 +84,12 @@ export default function PharmacistManagement() {
   }, [])
 
   // Mở modal hành động
-  const handleOpenAction = (pharmacist, type) => {
+  const handleOpenAction = (pharmacist, type, defaultReason = '') => {
     setActionModal({
       open: true,
       type,
       pharmacist,
+      defaultReason,
       submitting: false,
     })
   }
@@ -127,7 +129,7 @@ export default function PharmacistManagement() {
         })
       )
 
-      setActionModal({ open: false, type: 'suspend', pharmacist: null, submitting: false })
+      setActionModal({ open: false, type: 'suspend', pharmacist: null, defaultReason: '', submitting: false })
       loadPharmacists()
     } catch (err) {
       alert(`Thao tác không thành công: ${err.message}`)
@@ -192,9 +194,10 @@ export default function PharmacistManagement() {
         open={actionModal.open}
         type={actionModal.type}
         pharmacist={actionModal.pharmacist}
+        defaultReason={actionModal.defaultReason}
         submitting={actionModal.submitting}
         onConfirm={handleConfirmAction}
-        onClose={() => setActionModal((m) => ({ ...m, open: false }))}
+        onClose={() => setActionModal((m) => ({ ...m, open: false, defaultReason: '' }))}
       />
 
       {/* ── Modal Xem chi tiết hồ sơ & Hiển thị ảnh file ── */}
@@ -202,8 +205,8 @@ export default function PharmacistManagement() {
         open={detailModal.open}
         pharmacist={detailModal.pharmacist}
         onClose={() => setDetailModal({ open: false, pharmacist: null })}
-        onAction={(pharmacist, actionType) => {
-          handleOpenAction(pharmacist, actionType)
+        onAction={(pharmacist, actionType, defaultReason) => {
+          handleOpenAction(pharmacist, actionType, defaultReason)
         }}
       />
     </>

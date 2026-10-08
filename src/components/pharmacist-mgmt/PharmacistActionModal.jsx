@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AlertTriangle, Check, X } from 'lucide-react'
 
 /**
@@ -10,11 +10,18 @@ export default function PharmacistActionModal({
   open,
   type, // 'suspend' | 'activate'
   pharmacist,
+  defaultReason = '',
   onConfirm,
   onClose,
   submitting = false,
 }) {
-  const [reason, setReason] = useState('')
+  const [reason, setReason] = useState(defaultReason || '')
+
+  useEffect(() => {
+    if (open) {
+      setReason(defaultReason || '')
+    }
+  }, [open, defaultReason])
 
   if (!open || !pharmacist) return null
 

@@ -1,8 +1,8 @@
-import { Award, Clock, ShieldCheck, UserX } from 'lucide-react'
+import { Clock, ShieldCheck, UserX } from 'lucide-react'
 
 /**
  * PharmacistStats component
- * 4 thẻ chỉ số nhanh: Đã xác thực, Đang trực tuyến, Kinh nghiệm trung bình, Tạm ngưng
+ * 3 thẻ chỉ số nhanh: Đã xác thực, Đang trực tuyến, Tạm ngưng
  */
 export default function PharmacistStats({ stats = {} }) {
   const totalVerified = stats.total_verified ?? stats.total ?? 0
@@ -14,12 +14,6 @@ export default function PharmacistStats({ stats = {} }) {
       : totalVerified > 0
       ? ((totalOnline / totalVerified) * 100).toFixed(0)
       : '0'
-  const avgExp =
-    stats.average_experience !== undefined
-      ? Number(stats.average_experience).toFixed(1)
-      : stats.avgExp !== null && stats.avgExp !== undefined
-      ? stats.avgExp
-      : '—'
   const activeCount = Math.max(0, totalVerified - totalSuspended)
 
   const items = [
@@ -38,13 +32,6 @@ export default function PharmacistStats({ stats = {} }) {
       danger: false,
     },
     {
-      label: 'KINH NGHIỆM TRUNG BÌNH',
-      value: avgExp !== '—' ? `${avgExp} năm` : '—',
-      detail: 'Chuyên môn dược lâm sàng',
-      icon: Award,
-      danger: false,
-    },
-    {
       label: 'TẠM NGƯNG',
       value: totalSuspended,
       detail: totalSuspended > 0 ? 'Cần xem xét hoặc hỗ trợ' : 'Không có tài khoản bị khóa',
@@ -54,7 +41,7 @@ export default function PharmacistStats({ stats = {} }) {
   ]
 
   return (
-    <section className="stats" aria-label="Thống kê tổng quan dược sĩ">
+    <section className="stats three" aria-label="Thống kê tổng quan dược sĩ">
       {items.map((it) => {
         const Icon = it.icon
         return (

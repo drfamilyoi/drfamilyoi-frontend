@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
-import { Building2, Eye, Search, Stethoscope, UserCheck, UserX } from 'lucide-react'
+import { AlertTriangle, Building2, Eye, Search, Stethoscope, UserCheck, UserX } from 'lucide-react'
+import { isExpired } from './PharmacistDetailModal'
 
 function getInitials(name = '') {
   const parts = name.trim().split(/\s+/)
@@ -84,7 +85,7 @@ export default function PharmacistTable({
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Tìm Dược sĩ theo tên, CCHN, nơi công tác, chuyên môn…"
+            placeholder="Tìm Dược sĩ theo tên, nơi công tác, chuyên môn…"
             aria-label="Tìm kiếm Dược sĩ"
           />
         </div>
@@ -124,10 +125,10 @@ export default function PharmacistTable({
           <thead>
             <tr>
               <th style={{ width: '25%' }}>DƯỢC SĨ</th>
-              <th style={{ width: '20%' }}>CCHN & NƠI CÔNG TÁC</th>
-              <th style={{ width: '21%' }}>CHUYÊN MÔN & KN</th>
-              <th style={{ width: '11%' }}>TRỰC TUYẾN</th>
-              <th style={{ width: '11%' }}>TRẠNG THÁI</th>
+              <th style={{ width: '22%' }}>NƠI CÔNG TÁC</th>
+              <th style={{ width: '21%' }}>CHUYÊN MÔN</th>
+              <th style={{ width: '10%' }}>TRỰC TUYẾN</th>
+              <th style={{ width: '10%' }}>TRẠNG THÁI</th>
               <th style={{ textAlign: 'right', width: '12%', minWidth: 165 }}>THAO TÁC</th>
             </tr>
           </thead>
@@ -162,6 +163,18 @@ export default function PharmacistTable({
                 const isSuspended = Boolean(p.suspended)
                 const isOnDuty = Boolean(p.on_duty)
                 const specs = Array.isArray(p.specialties) ? p.specialties : []
+
+                // Kiểm tra hết hạn CCHN & giấy phép nếu API list trả về
+                const licenceExpiresOn = p.licence_expires_on || p.license_expires_on
+                const expiresOn = p.expires_on
+                const isLicenceExpired = Boolean(p.is_licence_expired || p.licence_expired) || isExpired(licenceExpiresOn)
+                const isExpiresOnExpired = Boolean(p.is_expired || p.expired) || isExpired(expiresOn)
+                const hasExpired = isLicenceExpired || isExpiresOnExpired
+                const expiredReason = isLicenceExpired
+                  ? 'Chứng chỉ CCHN đã hết hạn'
+                  : isExpiresOnExpired
+                  ? 'Hiệu lực giấy phép đã hết hạn'
+                  : 'Giấy tờ/chứng chỉ đã hết hạn'
 
                 return (
                   <tr key={id}>
@@ -203,31 +216,27 @@ export default function PharmacistTable({
                       </div>
                     </td>
 
-                    {/* Cột 2: CCHN & Nơi công tác */}
+                    {/* Cột 2: Nơi công tác */}
                     <td>
-                      <div style={{ fontSize: 12.5, fontWeight: 500, color: 'var(--forest)' }}>
-                        {licence}
-                      </div>
                       <div
                         style={{
-                          fontSize: 11.5,
-                          color: 'var(--muted)',
-                          marginTop: 3,
+                          fontSize: 12.5,
+                          color: 'var(--ink)',
                           display: 'flex',
                           alignItems: 'center',
-                          gap: 4,
+                          gap: 6,
                         }}
                       >
-                        <Building2 style={{ width: 12, height: 12, flexShrink: 0 }} />
+                        <Building2 style={{ width: 14, height: 14, color: 'var(--muted)', flexShrink: 0 }} />
                         <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                           {workplace}
                         </span>
                       </div>
                     </td>
 
-                    {/* Cột 3: Chuyên môn & Kinh nghiệm */}
+                    {/* Cột 3: Chuyên môn */}
                     <td>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 4 }}>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                         {specs.length > 0 ? (
                           specs.map((s) => (
                             <span
@@ -248,9 +257,6 @@ export default function PharmacistTable({
                           <span style={{ fontSize: 12, color: 'var(--muted)' }}>—</span>
                         )}
                       </div>
-                      <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                        {expYears > 0 ? `${expYears} năm kinh nghiệm` : 'Dược sĩ mới tốt nghiệp'}
-                      </span>
                     </td>
 
                     {/* Cột 4: Trực tuyến (On Duty) */}
@@ -292,9 +298,32 @@ export default function PharmacistTable({
                           )}
                         </div>
                       ) : (
-                        <span className="status positive" style={{ fontSize: 12 }}>
-                          <i aria-hidden="true" /> Đang hoạt động
-                        </span>
+                        <div>
+                          <span className="status positive" style={{ fontSize: 12 }}>
+                            <i aria-hidden="true" /> Đang hoạt động
+                          </span>
+                          {hasExpired && (
+                            <div style={{ marginTop: 3 }}>
+                              <span
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 3,
+                                  fontSize: 10.5,
+                                  fontWeight: 600,
+                                  background: '#fee2e2',
+                                  color: 'var(--red)',
+                                  padding: '1px 6px',
+                                  borderRadius: 4,
+                                  border: '1px solid #fecaca',
+                                }}
+                                title="Phát hiện giấy phép / CCHN đã hết hạn"
+                              >
+                                <AlertTriangle style={{ width: 11, height: 11 }} /> Hết hạn
+                              </span>
+                            </div>
+                          )}
+                        </div>
                       )}
                     </td>
 
@@ -346,15 +375,17 @@ export default function PharmacistTable({
                             className="link red"
                             style={{
                               fontSize: 12.5,
-                              fontWeight: 600,
+                              fontWeight: hasExpired ? 700 : 600,
                               display: 'inline-flex',
                               alignItems: 'center',
                               gap: 4,
                               marginRight: 0,
+                              ...(hasExpired ? { color: '#dc2626' } : {}),
                             }}
-                            onClick={() => onAction(p, 'suspend')}
+                            onClick={() => onAction(p, 'suspend', hasExpired ? expiredReason : '')}
+                            title={hasExpired ? 'Tạm ngưng do có giấy tờ hết hạn' : 'Tạm ngưng tài khoản'}
                           >
-                            <UserX style={{ width: 13, height: 13 }} /> Tạm ngưng
+                            <UserX style={{ width: 13, height: 13 }} /> {hasExpired ? 'Tạm ngưng (Hết hạn)' : 'Tạm ngưng'}
                           </button>
                         )}
                       </div>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
+  AlertTriangle,
   Building2,
   CheckCircle2,
   Copy,
@@ -22,6 +23,27 @@ import {
 } from 'lucide-react'
 import { getPharmacistApplications, getPharmacistDetail } from '../../services/api'
 import { getDocumentSignedUrl } from '../pharmacist/approvalUtils'
+
+export function isExpired(val) {
+  if (val === null || val === undefined || val === '') return false
+  if (typeof val === 'boolean') return val
+  if (typeof val === 'object' && val !== null) {
+    if (val.expired !== undefined) return Boolean(val.expired)
+    if (val.is_expired !== undefined) return Boolean(val.is_expired)
+  }
+  const d = new Date(val)
+  if (!isNaN(d.getTime())) {
+    return d.getTime() < Date.now()
+  }
+  return false
+}
+
+function formatDateOnly(iso) {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (isNaN(d.getTime())) return String(iso)
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`
+}
 
 function formatDate(iso) {
   if (!iso) return '—'
@@ -148,8 +170,8 @@ export default function PharmacistDetailModal({
     const idPaths = Array.isArray(appData?.id_document_paths)
       ? appData.id_document_paths
       : Array.isArray(profileData?.id_document_paths)
-      ? profileData.id_document_paths
-      : []
+        ? profileData.id_document_paths
+        : []
     idPaths.forEach((path, idx) => {
       rawDocs.push({
         id: `id_${idx}`,
@@ -165,8 +187,8 @@ export default function PharmacistDetailModal({
     const extraPaths = Array.isArray(appData?.extra_certificate_paths)
       ? appData.extra_certificate_paths
       : Array.isArray(profileData?.extra_certificate_paths)
-      ? profileData.extra_certificate_paths
-      : []
+        ? profileData.extra_certificate_paths
+        : []
     extraPaths.forEach((path, idx) => {
       rawDocs.push({
         id: `extra_${idx}`,
@@ -246,6 +268,38 @@ export default function PharmacistDetailModal({
   const specialties = Array.isArray(p.specialties) && p.specialties.length > 0 ? p.specialties : app.specialties || []
   const createdAt = p.created_at || p.users?.created_at
   const appCreatedAt = app.created_at || createdAt
+
+  // ── Kiểm tra thời hạn giấy phép & CCHN (licence_expires_on & expires_on) ──
+  const licenceExpiresOn =
+    p.licence_expires_on ??
+    app.licence_expires_on ??
+    p.license_expires_on ??
+    app.license_expires_on
+
+  const expiresOn =
+    p.expires_on ??
+    app.expires_on
+
+  const isLicenceExpired =
+    Boolean(p.is_licence_expired || app.is_licence_expired || p.licence_expired || app.licence_expired) ||
+    isExpired(licenceExpiresOn)
+
+  const isExpiresOnExpired =
+    Boolean(p.is_expired || app.is_expired || p.expired || app.expired) ||
+    isExpired(expiresOn)
+
+  const hasExpiredField = isLicenceExpired || isExpiresOnExpired
+
+  const expiredReason = [
+    isLicenceExpired
+      ? `Chứng chỉ CCHN đã hết hạn${licenceExpiresOn && typeof licenceExpiresOn === 'string' ? ` (${formatDateOnly(licenceExpiresOn)})` : ''}`
+      : '',
+    isExpiresOnExpired
+      ? `Hiệu lực giấy phép đã hết hạn${expiresOn && typeof expiresOn === 'string' ? ` (${formatDateOnly(expiresOn)})` : ''}`
+      : '',
+  ]
+    .filter(Boolean)
+    .join('; ') || 'Chứng chỉ/giấy phép đã hết hạn'
 
   // Thông tin ngân hàng lấy từ application hoặc profile
   const bankName = app.bank_name || p.bank_name || 'Chưa liên kết ngân hàng'
@@ -357,6 +411,21 @@ export default function PharmacistDetailModal({
             >
               <Stethoscope className="icon-sm" />
               <span>Hành nghề & Chuyên môn</span>
+              {hasExpiredField && (
+                <span
+                  style={{
+                    marginLeft: 6,
+                    fontSize: 10,
+                    fontWeight: 700,
+                    color: '#fff',
+                    background: 'var(--red)',
+                    padding: '1px 6px',
+                    borderRadius: 10,
+                  }}
+                >
+                  HẾT HẠN
+                </span>
+              )}
             </button>
             <button
               type="button"
@@ -377,6 +446,65 @@ export default function PharmacistDetailModal({
               background: '#fff',
             }}
           >
+            {/* ── Cảnh báo Hết hạn CCHN / Giấy phép ── */}
+            {hasExpiredField && (
+              <div
+                style={{
+                  background: isSuspended ? '#fef2f2' : '#fff1f2',
+                  border: '1px solid #fecdd3',
+                  borderRadius: 8,
+                  padding: '14px 18px',
+                  marginBottom: 16,
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: 14,
+                }}
+              >
+                <div
+                  style={{
+                    width: 34,
+                    height: 34,
+                    borderRadius: '50%',
+                    background: '#fee2e2',
+                    color: 'var(--red)',
+                    display: 'grid',
+                    placeItems: 'center',
+                    flexShrink: 0,
+                    marginTop: 2,
+                  }}
+                >
+                  <AlertTriangle style={{ width: 18, height: 18 }} />
+                </div>
+                <div style={{ flex: 1 }}>
+                  <strong style={{ fontSize: 13.5, color: '#991b1b', display: 'block' }}>
+                    Phát hiện giấy tờ / chứng chỉ đã hết hạn!
+                  </strong>
+                  <div style={{ fontSize: 12.5, color: '#b91c1c', marginTop: 4, lineHeight: 1.5 }}>
+                    {isLicenceExpired && (
+                      <div>
+                        • <strong>Chứng chỉ hành nghề:</strong>{' '}
+                        {licenceExpiresOn && typeof licenceExpiresOn === 'string'
+                          ? `Hết hạn ngày ${formatDateOnly(licenceExpiresOn)}`
+                          : 'Đã hết hạn'}
+                      </div>
+                    )}
+                    {isExpiresOnExpired && (
+                      <div>
+                        • <strong>Hiệu lực giấy phép:</strong>{' '}
+                        {expiresOn && typeof expiresOn === 'string'
+                          ? `Hết hạn ngày ${formatDateOnly(expiresOn)}`
+                          : 'Đã hết hạn'}
+                      </div>
+                    )}
+                  </div>
+                  {!isSuspended && (
+                    <span style={{ fontSize: 12, color: '#7f1d1d', marginTop: 4, display: 'block' }}>
+                      Dược sĩ hiện vẫn đang hoạt động. Vui lòng sử dụng nút <strong>Tạm ngưng tài khoản</strong> ở góc dưới để bảo đảm an toàn tư vấn.
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
             {/* ════════ TAB 1: THÔNG TIN CHUNG (DANH SÁCH ĐƠN GIẢN) ════════ */}
             {activeTab === 'general' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 14, width: '100%' }}>
@@ -440,35 +568,10 @@ export default function PharmacistDetailModal({
                           <i aria-hidden="true" /> Đang hoạt động
                         </span>
                       )}
-
-                      {/* Nút đổi trạng thái trực tiếp */}
-                      {isSuspended ? (
-                        <button
-                          type="button"
-                          className="link green"
-                          style={{ fontSize: 12, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                          onClick={() => {
-                            onClose()
-                            onAction(p, 'activate')
-                          }}
-                        >
-                          <UserCheck style={{ width: 13, height: 13 }} /> Kích hoạt lại
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="link red"
-                          style={{ fontSize: 12, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                          onClick={() => {
-                            onClose()
-                            onAction(p, 'suspend')
-                          }}
-                        >
-                          <UserX style={{ width: 13, height: 13 }} /> Tạm ngưng
-                        </button>
-                      )}
                     </div>
                   </div>
+
+
 
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: 10, borderBottom: '1px solid #f0f2ef' }}>
                     <span style={{ color: 'var(--muted)' }}>Trực tuyến tư vấn:</span>
@@ -483,16 +586,9 @@ export default function PharmacistDetailModal({
                     )}
                   </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: 10, borderBottom: '1px solid #f0f2ef' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <span style={{ color: 'var(--muted)' }}>Thời gian tham gia:</span>
                     <span style={{ color: 'var(--ink)' }}>{formatDate(createdAt)}</span>
-                  </div>
-
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ color: 'var(--muted)' }}>Mã định danh (ID):</span>
-                    <code style={{ fontSize: 11.5, background: 'var(--paper)', padding: '2px 6px', borderRadius: 4, color: '#475569' }}>
-                      {p.user_id || p.id}
-                    </code>
                   </div>
                 </div>
               </div>
@@ -534,11 +630,7 @@ export default function PharmacistDetailModal({
                         Hồ sơ đơn đăng ký Dược sĩ
                       </strong>
                       <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                        Mã đơn:{' '}
-                        <code style={{ background: '#fff', padding: '1px 5px', borderRadius: 4, border: '1px solid #e2e8e0' }}>
-                          {app.id || p.application_id || 'Mặc định'}
-                        </code>{' '}
-                        · Ngày nộp: {formatDate(appCreatedAt)}
+                        Ngày nộp: {formatDate(appCreatedAt)}
                       </span>
                     </div>
                   </div>
@@ -775,8 +867,8 @@ export default function PharmacistDetailModal({
                 {/* CCHN Highlight */}
                 <div
                   style={{
-                    background: '#f8faf8',
-                    border: '1px solid #c9dec8',
+                    background: isLicenceExpired ? '#fff1f2' : '#f8faf8',
+                    border: `1px solid ${isLicenceExpired ? '#fca5a5' : '#c9dec8'}`,
                     padding: '14px 18px',
                     borderRadius: 8,
                     display: 'flex',
@@ -785,10 +877,40 @@ export default function PharmacistDetailModal({
                   }}
                 >
                   <div>
-                    <span style={{ fontSize: 11, color: 'var(--muted)', textTransform: 'uppercase', display: 'block' }}>
-                      Số Chứng chỉ hành nghề (CCHN)
-                    </span>
-                    <strong style={{ fontSize: 16, color: 'var(--forest)', fontFamily: 'monospace', marginTop: 2, display: 'block' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span style={{ fontSize: 11, color: 'var(--muted)', textTransform: 'uppercase' }}>
+                        Số Chứng chỉ hành nghề (CCHN)
+                      </span>
+                      {isLicenceExpired ? (
+                        <span
+                          style={{
+                            fontSize: 10.5,
+                            fontWeight: 700,
+                            color: '#991b1b',
+                            background: '#fee2e2',
+                            padding: '2px 7px',
+                            borderRadius: 4,
+                            border: '1px solid #fecaca',
+                          }}
+                        >
+                          ĐÃ HẾT HẠN
+                        </span>
+                      ) : licenceExpiresOn ? (
+                        <span
+                          style={{
+                            fontSize: 10.5,
+                            fontWeight: 600,
+                            color: '#15803d',
+                            background: '#dcfce7',
+                            padding: '2px 7px',
+                            borderRadius: 4,
+                          }}
+                        >
+                          CÒN HIỆU LỰC
+                        </span>
+                      ) : null}
+                    </div>
+                    <strong style={{ fontSize: 16, color: isLicenceExpired ? 'var(--red)' : 'var(--forest)', fontFamily: 'monospace', marginTop: 2, display: 'block' }}>
                       {licenceNumber}
                     </strong>
                   </div>
@@ -837,6 +959,44 @@ export default function PharmacistDetailModal({
                       <strong style={{ color: 'var(--ink)', fontWeight: 500 }}>{licenceYear}</strong>
                     </div>
                   )}
+                  {licenceExpiresOn && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: 10, borderBottom: '1px solid #f0f2ef' }}>
+                      <span style={{ color: 'var(--muted)' }}>Ngày hết hạn CCHN:</span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <strong style={{ color: isLicenceExpired ? 'var(--red)' : 'var(--ink)', fontWeight: 500 }}>
+                          {formatDateOnly(licenceExpiresOn)}
+                        </strong>
+                        {isLicenceExpired ? (
+                          <span className="status danger" style={{ fontSize: 11 }}>
+                            <i aria-hidden="true" /> Đã hết hạn
+                          </span>
+                        ) : (
+                          <span className="status positive" style={{ fontSize: 11 }}>
+                            <i aria-hidden="true" /> Còn hiệu lực
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                  {expiresOn && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: 10, borderBottom: '1px solid #f0f2ef' }}>
+                      <span style={{ color: 'var(--muted)' }}>Ngày hết hiệu lực:</span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <strong style={{ color: isExpiresOnExpired ? 'var(--red)' : 'var(--ink)', fontWeight: 500 }}>
+                          {formatDateOnly(expiresOn)}
+                        </strong>
+                        {isExpiresOnExpired ? (
+                          <span className="status danger" style={{ fontSize: 11 }}>
+                            <i aria-hidden="true" /> Đã hết hạn
+                          </span>
+                        ) : (
+                          <span className="status positive" style={{ fontSize: 11 }}>
+                            <i aria-hidden="true" /> Còn hiệu lực
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  )}
                   <div style={{ display: 'flex', justifyContent: 'space-between', paddingBottom: 10, borderBottom: '1px solid #f0f2ef' }}>
                     <span style={{ color: 'var(--muted)' }}>Nơi công tác / Đơn vị:</span>
                     <strong style={{ color: 'var(--ink)', fontWeight: 500, textAlign: 'right', maxWidth: '65%' }}>
@@ -849,27 +1009,28 @@ export default function PharmacistDetailModal({
                       {expYears > 0 ? `${expYears} năm kinh nghiệm` : 'Dược sĩ mới tốt nghiệp'}
                     </strong>
                   </div>
-                  <div>
-                    <span style={{ color: 'var(--muted)', display: 'block', marginBottom: 6 }}>Danh mục chuyên môn:</span>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16 }}>
+                    <span style={{ color: 'var(--muted)', flexShrink: 0 }}>Danh mục chuyên môn:</span>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'flex-end', maxWidth: '68%' }}>
                       {specialties.length > 0 ? (
                         specialties.map((s, i) => (
                           <span
                             key={i}
                             style={{
                               fontSize: 12,
-                              padding: '4px 10px',
+                              padding: '3px 9px',
                               background: '#f2f6f2',
                               border: '1px solid #d4e2d3',
                               color: 'var(--forest)',
                               borderRadius: 6,
+                              fontWeight: 500,
                             }}
                           >
                             {s}
                           </span>
                         ))
                       ) : (
-                        <span style={{ color: 'var(--muted)', fontSize: 12.5 }}>Chưa cập nhật chuyên môn</span>
+                        <strong style={{ color: 'var(--muted)', fontWeight: 400, fontSize: 13 }}>Chưa cập nhật chuyên môn</strong>
                       )}
                     </div>
                   </div>
@@ -949,25 +1110,77 @@ export default function PharmacistDetailModal({
             )}
           </div>
 
-          {/* ── 4. MODAL FOOTER (TỐI GIẢN) ── */}
+          {/* ── 4. MODAL FOOTER ── */}
           <div
             style={{
-              padding: '12px 20px',
+              padding: '14px 24px',
               borderTop: '1px solid var(--line)',
               background: '#fff',
               display: 'flex',
               alignItems: 'center',
-              justifyContent: 'flex-end',
+              justifyContent: 'space-between',
             }}
           >
-            <button
-              type="button"
-              className="btn secondary"
-              style={{ height: 34, fontSize: 13, minWidth: 80 }}
-              onClick={onClose}
-            >
-              Đóng
-            </button>
+            <div style={{ fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 8 }}>
+              {hasExpiredField && !isSuspended ? (
+                <span style={{ color: 'var(--red)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 5 }}>
+                  <AlertTriangle style={{ width: 14, height: 14 }} /> Cần tạm ngưng (Phát hiện mục hết hạn)
+                </span>
+              ) : (
+                <span style={{ color: 'var(--muted)' }}>
+                  Trạng thái: <strong style={{ color: isSuspended ? 'var(--red)' : '#15803d' }}>{isSuspended ? 'Tạm ngưng' : 'Đang hoạt động'}</strong>
+                </span>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', gap: 10 }}>
+              {!isSuspended ? (
+                <button
+                  type="button"
+                  className={hasExpiredField ? 'btn red-btn' : 'btn secondary'}
+                  style={{
+                    height: 35,
+                    fontSize: 12.5,
+                    ...(hasExpiredField
+                      ? { background: 'var(--red)', borderColor: 'var(--red)', color: '#fff' }
+                      : { color: 'var(--red)', borderColor: '#fca5a5' }),
+                  }}
+                  onClick={() => {
+                    onClose()
+                    onAction(p, 'suspend', expiredReason)
+                  }}
+                >
+                  <UserX className="icon-sm" /> {hasExpiredField ? 'Tạm ngưng ngay (Hết hạn)' : 'Tạm ngưng tài khoản'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn"
+                  style={{
+                    height: 35,
+                    fontSize: 12.5,
+                    background: '#15803d',
+                    borderColor: '#15803d',
+                    color: '#fff',
+                  }}
+                  onClick={() => {
+                    onClose()
+                    onAction(p, 'activate')
+                  }}
+                >
+                  <UserCheck className="icon-sm" /> Kích hoạt lại
+                </button>
+              )}
+
+              <button
+                type="button"
+                className="btn secondary"
+                style={{ height: 35, fontSize: 12.5, minWidth: 70 }}
+                onClick={onClose}
+              >
+                Đóng
+              </button>
+            </div>
           </div>
         </div>
       </div>
