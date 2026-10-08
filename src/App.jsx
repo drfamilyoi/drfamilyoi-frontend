@@ -31,6 +31,7 @@ import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
 import PharmacistApproval from './pages/PharmacistApproval'
 import PharmacistManagement from './pages/PharmacistManagement'
+import UserManagement from './pages/UserManagement'
 
 // ── Cấu hình danh mục điều hướng ────────────────────────────────
 const navGroups = [
@@ -95,16 +96,7 @@ function Shell({ user, onLogout }) {
         <main className="content">
           <Routes>
             <Route path="/dashboard" element={<Dashboard navigate={navigate} />} />
-            <Route
-              path="/users"
-              element={
-                <UnderDevelopment
-                  title="Quản lý người dùng"
-                  description="Quản lý tài khoản Bệnh nhân và Người nhà trong hệ sinh thái DrFamilyOi."
-                  icon={UsersRound}
-                />
-              }
-            />
+            <Route path="/users" element={<UserManagement />} />
             <Route
               path="/pharmacists/approval"
               element={<PharmacistApproval />}
