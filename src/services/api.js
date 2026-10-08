@@ -4,12 +4,14 @@ import { supabase } from './supabase'
 /**
  * Axios base instance
  *
- * Backend: localhost:8080
+ * Local development falls back to Vite's /api proxy.
+ * Hosted builds use VITE_API_BASE_URL (the public Spring Boot service).
  * Auth scheme: Supabase JWT (Bearer token)
- * Vite proxy: /api → http://localhost:8080
  */
+const apiBaseUrl = import.meta.env.VITE_API_BASE_URL?.replace(/\/+$/, '') || '/api'
+
 const api = axios.create({
-  baseURL: '/api',
+  baseURL: apiBaseUrl,
   timeout: 10000,
   headers: { 'Content-Type': 'application/json' },
 })
