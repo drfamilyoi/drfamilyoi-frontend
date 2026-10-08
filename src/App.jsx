@@ -14,6 +14,7 @@ import {
   CreditCard,
   Database,
   LayoutDashboard,
+  Lightbulb,
   MessageSquareWarning,
   ShieldCheck,
   Stethoscope,
@@ -31,6 +32,7 @@ import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
 import PharmacistApproval from './pages/PharmacistApproval'
 import PharmacistManagement from './pages/PharmacistManagement'
+import DailyHealthTips from './pages/DailyHealthTips'
 
 // ── Cấu hình danh mục điều hướng ────────────────────────────────
 const navGroups = [
@@ -50,6 +52,9 @@ const navGroups = [
     ['/ai/rag', 'Kho tri thức AI', Database],
     ['/ai/config', 'Cấu hình AI', Bot],
     ['/drugs', 'Dược thư', BookOpen],
+  ]],
+  ['NỘI DUNG', [
+    ['/health-tips', 'Mẹo sức khỏe', Lightbulb],
   ]],
   ['VẬN HÀNH', [
     ['/tickets', 'Khiếu nại', MessageSquareWarning],
@@ -173,6 +178,7 @@ function Shell({ user, onLogout }) {
                 />
               }
             />
+            <Route path="/health-tips" element={<DailyHealthTips />} />
             <Route
               path="/broadcast"
               element={

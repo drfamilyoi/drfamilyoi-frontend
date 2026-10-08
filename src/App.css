@@ -523,5 +523,20 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
   height: 15px;
 }
 
+.tips-editor-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #fef2f2;
+  color: #991b1b;
+  border-bottom: 1px solid #fca5a5;
+  padding: 10px 25px;
+  font-size: 12px;
+}
+
+.tips-editor-error svg {
+  width: 16px;
+}
+
 
 
