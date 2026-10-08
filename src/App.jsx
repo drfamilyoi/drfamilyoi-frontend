@@ -32,6 +32,7 @@ import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
 import PharmacistApproval from './pages/PharmacistApproval'
 import PharmacistManagement from './pages/PharmacistManagement'
+import UserManagement from './pages/UserManagement'
 import DailyHealthTips from './pages/DailyHealthTips'
 
 // ── Cấu hình danh mục điều hướng ────────────────────────────────
@@ -100,16 +101,7 @@ function Shell({ user, onLogout }) {
         <main className="content">
           <Routes>
             <Route path="/dashboard" element={<Dashboard navigate={navigate} />} />
-            <Route
-              path="/users"
-              element={
-                <UnderDevelopment
-                  title="Quản lý người dùng"
-                  description="Quản lý tài khoản Bệnh nhân và Người nhà trong hệ sinh thái DrFamilyOi."
-                  icon={UsersRound}
-                />
-              }
-            />
+            <Route path="/users" element={<UserManagement />} />
             <Route
               path="/pharmacists/approval"
               element={<PharmacistApproval />}
@@ -210,21 +202,21 @@ export default function App() {
     () => sessionStorage.getItem('drfamilyoi-admin') === 'yes'
   )
 
-function parseJwt(token) {
-  try {
-    const base64Url = token.split('.')[1]
-    const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/')
-    const jsonPayload = decodeURIComponent(
-      atob(base64)
-        .split('')
-        .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
-        .join('')
-    )
-    return JSON.parse(jsonPayload)
-  } catch {
-    return null
+  function parseJwt(token) {
+    try {
+      const base64Url = token.split('.')[1]
+      const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/')
+      const jsonPayload = decodeURIComponent(
+        atob(base64)
+          .split('')
+          .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+          .join('')
+      )
+      return JSON.parse(jsonPayload)
+    } catch {
+      return null
+    }
   }
-}
 
   useEffect(() => {
     // Kiểm tra session Supabase khi khởi chạy ứng dụng
