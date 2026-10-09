@@ -4,12 +4,14 @@ import { supabase } from './supabase'
 /**
  * Axios base instance
  *
- * Backend: localhost:8080
+ * Local development falls back to Vite's /api proxy.
+ * Hosted builds use VITE_API_BASE_URL (the public Spring Boot service).
  * Auth scheme: Supabase JWT (Bearer token)
- * Vite proxy: /api → http://localhost:8080
  */
+const apiBaseUrl = import.meta.env.VITE_API_BASE_URL?.replace(/\/+$/, '') || '/api'
+
 const api = axios.create({
-  baseURL: '/api',
+  baseURL: apiBaseUrl,
   timeout: 10000,
   headers: { 'Content-Type': 'application/json' },
 })
@@ -105,6 +107,51 @@ export const suspendPharmacist = (id, reason = '') =>
     reason: reason || '',
     suspension_reason: reason || '',
   })
+
+// ──────────────────────────────────────────
+// User Management (Quản lý người dùng & Gia đình)
+// ──────────────────────────────────────────
+export const getPatients = async (params = {}) => {
+  try {
+    return await api.get('/admin/users', { params })
+  } catch (err) {
+    return await api.get('/admin/patients', { params })
+  }
+}
+
+export const getPatientDetail = async (id) => {
+  try {
+    return await api.get(`/admin/users/${id}`)
+  } catch (err) {
+    return await api.get(`/admin/patients/${id}`)
+  }
+}
+
+// UI mock/future endpoints for Lock and Ban
+export const lockUser = async (id, reason = '') => {
+  try {
+    return await api.post(`/admin/users/${id}/lock`, { reason })
+  } catch (err) {
+    // Graceful fallback for UI preview
+    return { success: true, message: 'Đã khóa tài khoản (chế độ mô phỏng)' }
+  }
+}
+
+export const unlockUser = async (id) => {
+  try {
+    return await api.post(`/admin/users/${id}/unlock`)
+  } catch (err) {
+    return { success: true, message: 'Đã mở khóa tài khoản (chế độ mô phỏng)' }
+  }
+}
+
+export const banUser = async (id, reason = '') => {
+  try {
+    return await api.post(`/admin/users/${id}/ban`, { reason })
+  } catch (err) {
+    return { success: true, message: 'Đã cấm tài khoản (chế độ mô phỏng)' }
+  }
+}
 
 export default api
 
