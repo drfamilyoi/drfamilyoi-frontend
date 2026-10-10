@@ -6,6 +6,9 @@
 .tips-view-menu summary::-webkit-details-marker { display: none; }
 .tips-view-menu svg { width: 17px; height: 17px; flex-shrink: 0; }
 .tips-view-menu summary > svg:last-child { width: 13px; }
+.tips-view-menu summary > span { flex: 1; }
+.tips-view-menu[open] > summary, .tips-view-menu summary:hover { background: var(--pale); }
+.tips-view-menu[open] > summary > svg:last-child { transform: rotate(180deg); }
 .tips-view-options { position: absolute; right: 0; top: calc(100% + 6px); z-index: 5; width: 210px; padding: 5px; background: #fff; border: 1px solid var(--line); box-shadow: 0 8px 24px #0002; }
 .tips-view-options button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 10px; border: 0; background: #fff; color: var(--forest); text-align: left; font-size: 13px; cursor: pointer; }
 .tips-view-options button span { flex: 1; }
@@ -24,20 +27,26 @@
 .tips-grid .tip-card > footer > div { gap: 5px; }
 .tips-grid .icon-btn { width: 32px; height: 32px; }
 .tips-grid .icon-btn svg { width: 16px; height: 16px; }
-.tips-list { padding: 0 16px; }
-.tips-list .tip-card { flex-direction: row; align-items: center; min-height: 0; border: 0; border-bottom: 1px solid var(--line); gap: 20px; padding: 14px 0; }
+.tips-list { padding: 0 12px; }
+.tips-list .tip-card { flex-direction: row; align-items: center; min-height: 0; border: 0; border-bottom: 1px solid var(--line); gap: 12px; padding: 7px 4px; }
+.tips-list .tip-card:hover { background: #f4f7f3; }
 .tips-list .tip-card:last-child { border-bottom: 0; }
 .tips-list .tip-image { display: none; }
-.tips-list .tip-body { min-width: 0; padding: 0 12px; overflow-wrap: anywhere; }
-.tips-list .tip-body h2 { font-size: 19px; margin: 6px 0; }
-.tips-list .tip-body p { -webkit-line-clamp: 2; }
-.tip-list-state { display: inline-block; margin-right: 10px; font-size: 10px; padding: 3px 6px; border: 1px solid #e2c8c6; color: #7a3c38; background: #fff; }
+.tips-list .tip-body { min-width: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; row-gap: 3px; align-items: center; }
+.tips-list .tip-body h2 { grid-column: 1; grid-row: 1; font: 600 13px/1.35 var(--sans); margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tips-list .tip-body p { grid-column: 1; grid-row: 2; display: block; font-size: 11px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tips-list .tip-body > small { grid-column: 2; grid-row: 2; font-size: 9px; line-height: 1.35; letter-spacing: 0; white-space: nowrap; }
+.tip-list-state { grid-column: 2; grid-row: 1; justify-self: end; font-size: 9px; line-height: 1.2; padding: 2px 5px; border: 1px solid #e2c8c6; color: #7a3c38; background: #fff; }
 .tip-list-state.active { color: #326b35; border-color: #b4ceb2; }
-.tips-list .tip-card > footer { border: 0; flex-shrink: 0; gap: 20px; padding: 0 12px; }
+.tips-list .tip-card > footer { border: 0; flex-shrink: 0; gap: 10px; padding: 0; }
+.tips-list .tip-toggle { padding: 0; gap: 5px; font-size: 10px; white-space: nowrap; }
+.tips-list .tip-card > footer > div { gap: 4px; }
+.tips-list .icon-btn { width: 28px; height: 28px; }
+.tips-list .icon-btn svg { width: 14px; height: 14px; }
 .tips-pagination { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; padding: 14px 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
 .tips-page-info { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.tips-page-info label { display: flex; align-items: center; gap: 8px; }
-.tips-page-info select { padding: 7px; border: 1px solid var(--line); background: #fff; color: var(--forest); font-size: 12px; }
+.tips-size-control { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.tips-size-menu .tips-view-options { top: auto; bottom: calc(100% + 6px); left: 0; right: auto; width: max-content; min-width: 160px; }
 .tips-page-info small { font-size: 11px; }
 .tips-page-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
 .tips-page-controls > span { margin-right: 7px; }
@@ -47,7 +56,8 @@
   .tips-toolbar { align-items: stretch; }
   .tips-toolbar .search { min-width: 0; }
   .tips-view-options { right: auto; left: 0; }
-  .tips-list .tip-card { flex-direction: column; align-items: stretch; gap: 12px; }
-  .tips-list .tip-card > footer { justify-content: space-between; }
+  .tips-list .tip-card { flex-wrap: wrap; gap: 6px; }
+  .tips-list .tip-body { flex-basis: 100%; column-gap: 8px; }
+  .tips-list .tip-card > footer { margin-left: auto; }
   .tips-page-info { align-items: flex-start; flex-direction: column; gap: 8px; }
 }

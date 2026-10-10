@@ -63,6 +63,58 @@ function formatDate(value) {
   }).format(new Date(value))
 }
 
+function TipsDropdown({ label, ariaLabel, icon: Icon, value, options, onChange, className = '' }) {
+  const menuRef = useRef(null)
+
+  useEffect(() => {
+    const closeOutside = (event) => {
+      if (!menuRef.current.contains(event.target)) menuRef.current.open = false
+    }
+    document.addEventListener('pointerdown', closeOutside)
+    return () => document.removeEventListener('pointerdown', closeOutside)
+  }, [])
+
+  const close = () => {
+    menuRef.current.open = false
+    menuRef.current.querySelector('summary').focus()
+  }
+
+  return (
+    <details
+      className={`tips-view-menu ${className}`}
+      ref={menuRef}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          close()
+        }
+        if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+          event.preventDefault()
+          event.currentTarget.open = true
+          const buttons = Array.from(event.currentTarget.querySelectorAll('button'))
+          const index = buttons.indexOf(document.activeElement)
+          const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
+            : event.key === 'ArrowDown' ? (index + 1) % buttons.length
+              : (index <= 0 ? buttons.length : index) - 1
+          buttons[next].focus()
+        }
+      }}
+    >
+      <summary aria-label={`${ariaLabel}: ${label}`}>{Icon && <Icon aria-hidden="true" />}<span>{label}</span><ChevronDown aria-hidden="true" /></summary>
+      <div className="tips-view-options" role="group" aria-label={ariaLabel}>
+        {options.map(({ value: optionValue, label: optionLabel, icon: OptionIcon }) => (
+          <button key={optionValue} type="button" aria-pressed={value === optionValue} onClick={() => { onChange(optionValue); close() }}>
+            {OptionIcon && <OptionIcon aria-hidden="true" />}<span>{optionLabel}</span>{value === optionValue && <Check aria-hidden="true" />}
+          </button>
+        ))}
+      </div>
+    </details>
+  )
+}
+
 export default function DailyHealthTips() {
   const [tips, setTips] = useState([])
   const [loading, setLoading] = useState(true)
@@ -81,7 +133,6 @@ export default function DailyHealthTips() {
   const [deleting, setDeleting] = useState(null)
   const [notice, setNotice] = useState('')
   const fileInputRef = useRef(null)
-  const viewMenuRef = useRef(null)
   const panelRef = useRef(null)
 
   useEffect(() => {
@@ -149,13 +200,6 @@ export default function DailyHealthTips() {
     { length: Math.min(5, pageCount) },
     (_, index) => firstPageButton + index,
   )
-
-  const chooseView = (mode) => {
-    setViewMode(mode)
-    setPage(1)
-    viewMenuRef.current.open = false
-    viewMenuRef.current.querySelector('summary').focus()
-  }
 
   const openCreate = () => {
     setEditing(null)
@@ -297,30 +341,28 @@ export default function DailyHealthTips() {
             <Search aria-hidden="true" />
             <input value={query} onChange={(event) => { setQuery(event.target.value); setPage(1) }} placeholder="Tìm theo tiêu đề hoặc nội dung…" />
           </label>
-          <select value={filter} onChange={(event) => { setFilter(event.target.value); setPage(1) }} aria-label="Lọc trạng thái">
-            <option value="all">Tất cả trạng thái</option>
-            <option value="active">Đang hoạt động</option>
-            <option value="inactive">Tạm ẩn</option>
-          </select>
-          <details
-            className="tips-view-menu"
-            ref={viewMenuRef}
-            onBlur={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false
-            }}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') {
-                event.currentTarget.open = false
-                event.currentTarget.querySelector('summary').focus()
-              }
-            }}
-          >
-            <summary aria-label="View — Chế độ hiển thị"><List aria-hidden="true" /><span>View</span><ChevronDown aria-hidden="true" /></summary>
-            <div className="tips-view-options" role="group" aria-label="Chế độ hiển thị">
-              <button type="button" aria-pressed={viewMode === 'tiles'} onClick={() => chooseView('tiles')}><LayoutGrid aria-hidden="true" /><span>Ô ảnh (Tiles)</span>{viewMode === 'tiles' && <Check aria-hidden="true" />}</button>
-              <button type="button" aria-pressed={viewMode === 'list'} onClick={() => chooseView('list')}><List aria-hidden="true" /><span>Danh sách (List)</span>{viewMode === 'list' && <Check aria-hidden="true" />}</button>
-            </div>
-          </details>
+          <TipsDropdown
+            label={filter === 'active' ? 'Đang hoạt động' : filter === 'inactive' ? 'Tạm ẩn' : 'Tất cả trạng thái'}
+            ariaLabel="Lọc trạng thái"
+            value={filter}
+            options={[
+              { value: 'all', label: 'Tất cả trạng thái' },
+              { value: 'active', label: 'Đang hoạt động' },
+              { value: 'inactive', label: 'Tạm ẩn' },
+            ]}
+            onChange={(value) => { setFilter(value); setPage(1) }}
+          />
+          <TipsDropdown
+            label="View"
+            ariaLabel="Chế độ hiển thị"
+            icon={List}
+            value={viewMode}
+            options={[
+              { value: 'list', label: 'Danh sách (List)', icon: List },
+              { value: 'tiles', label: 'Ô ảnh (Tiles)', icon: LayoutGrid },
+            ]}
+            onChange={(value) => { setViewMode(value); setPage(1) }}
+          />
           <button className="icon-btn" type="button" onClick={load} title="Tải lại" aria-label="Tải lại danh sách">
             <RefreshCw className={loading ? 'tips-spin' : ''} />
           </button>
@@ -342,8 +384,8 @@ export default function DailyHealthTips() {
                 <div className="tip-body">
                   {viewMode === 'list' && <span className={`tip-list-state ${tip.is_active ? 'active' : ''}`}>{tip.is_active ? 'Đang hoạt động' : 'Tạm ẩn'}</span>}
                   <small>CẬP NHẬT {formatDate(tip.updated_at || tip.created_at)}</small>
-                  <h2>{tip.title}</h2>
-                  <p>{tip.content}</p>
+                  <h2 title={viewMode === 'list' ? tip.title : undefined}>{tip.title}</h2>
+                  <p title={viewMode === 'list' ? tip.content : undefined}>{tip.content}</p>
                 </div>
                 <footer>
                   <button type="button" className="tip-toggle" disabled={busyId === tip.id} onClick={() => toggleActive(tip)}>
@@ -360,11 +402,18 @@ export default function DailyHealthTips() {
           <footer className="tips-pagination">
             <div className="tips-page-info">
               <span>Hiển thị {pageStart + 1}–{pageStart + visibleTips.length} / {filteredTips.length} mẹo</span>
-              <label>{viewMode === 'tiles' ? 'Số hàng / trang' : 'Số mẹo / trang'}
-                <select value={rowsPerPage} onChange={(event) => { setRowsPerPage(Number(event.target.value)); setPage(1) }}>
-                  {[1, 2, 3, 5].map((rows) => <option key={rows} value={rows}>{viewMode === 'tiles' ? `${rows} hàng · ${rows * postsPerRow} mẹo` : `${rows * postsPerRow} mẹo`}</option>)}
-                </select>
-              </label>
+              <div className="tips-size-control">
+                <span>{viewMode === 'tiles' ? 'Số hàng / trang' : 'Số mẹo / trang'}</span>
+                <TipsDropdown
+                  label={viewMode === 'tiles' ? `${rowsPerPage} hàng · ${pageSize} mẹo` : `${pageSize} mẹo`}
+                  ariaLabel={viewMode === 'tiles' ? 'Số hàng / trang' : 'Số mẹo / trang'}
+                  icon={List}
+                  value={rowsPerPage}
+                  className="tips-size-menu"
+                  options={[1, 2, 3, 5].map((rows) => ({ value: rows, label: viewMode === 'tiles' ? `${rows} hàng · ${rows * postsPerRow} mẹo` : `${rows * postsPerRow} mẹo` }))}
+                  onChange={(value) => { setRowsPerPage(value); setPage(1) }}
+                />
+              </div>
               {viewMode === 'tiles' && <small>{tileColumns} mẹo / hàng · Tự điều chỉnh theo chiều rộng</small>}
             </div>
             <nav className="tips-page-controls" aria-label="Phân trang mẹo sức khỏe">
