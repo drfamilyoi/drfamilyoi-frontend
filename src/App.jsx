@@ -34,6 +34,8 @@ import PharmacistApproval from './pages/PharmacistApproval'
 import PharmacistManagement from './pages/PharmacistManagement'
 import UserManagement from './pages/UserManagement'
 import DailyHealthTips from './pages/DailyHealthTips'
+import Payments from './pages/Payments'
+import Payouts from './pages/Payouts'
 
 // ── Cấu hình danh mục điều hướng ────────────────────────────────
 const navGroups = [
@@ -47,7 +49,7 @@ const navGroups = [
   ]],
   ['TÀI CHÍNH', [
     ['/payments', 'Thanh toán', CreditCard],
-    ['/withdrawals', 'Duyệt rút tiền', WalletCards],
+    ['/payouts', 'Chi trả dược sĩ', WalletCards],
   ]],
   ['AI & DỮ LIỆU', [
     ['/ai/rag', 'Kho tri thức AI', Database],
@@ -110,26 +112,8 @@ function Shell({ user, onLogout }) {
               path="/pharmacists/suspension"
               element={<PharmacistManagement />}
             />
-            <Route
-              path="/payments"
-              element={
-                <UnderDevelopment
-                  title="Quản lý thanh toán"
-                  description="Đối soát toàn bộ giao dịch giữa Bệnh nhân, Người nhà và Dược sĩ."
-                  icon={CreditCard}
-                />
-              }
-            />
-            <Route
-              path="/withdrawals"
-              element={
-                <UnderDevelopment
-                  title="Duyệt rút tiền"
-                  description="Kiểm tra số dư và phê duyệt giao dịch rút tiền của Dược sĩ."
-                  icon={WalletCards}
-                />
-              }
-            />
+            <Route path="/payments" element={<Payments />} />
+            <Route path="/payouts" element={<Payouts />} />
             <Route
               path="/ai/rag"
               element={
