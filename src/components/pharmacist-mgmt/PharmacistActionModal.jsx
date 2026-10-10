@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AlertTriangle, Check, X } from 'lucide-react'
 
 /**
@@ -10,11 +10,18 @@ export default function PharmacistActionModal({
   open,
   type, // 'suspend' | 'activate'
   pharmacist,
+  defaultReason = '',
   onConfirm,
   onClose,
   submitting = false,
 }) {
-  const [reason, setReason] = useState('')
+  const [reason, setReason] = useState(defaultReason || '')
+
+  useEffect(() => {
+    if (open) {
+      setReason(defaultReason || '')
+    }
+  }, [open, defaultReason])
 
   if (!open || !pharmacist) return null
 
@@ -136,7 +143,7 @@ export default function PharmacistActionModal({
         >
           {isSuspend
             ? 'Dược sĩ sẽ không thể nhận ca mới. Các ca đang diễn ra không bị gián đoạn.'
-            : 'Dược sĩ có thể trực tuyến và nhận ca tư vấn trở lại.'}
+            : 'Dược sĩ có thể trực tuyến và nhận ca tư vấn trở lại. Toàn bộ tài liệu cập nhật mới (nếu có) sẽ được chính thức phê duyệt và đồng bộ ngày hết hạn giấy phép.'}
         </p>
 
         {/* Ô nhập lý do nếu tạm ngưng */}

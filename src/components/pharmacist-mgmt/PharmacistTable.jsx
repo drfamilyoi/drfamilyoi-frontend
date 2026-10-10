@@ -1,21 +1,81 @@
-import { useMemo, useState } from 'react'
-import { Building2, Eye, Search, Stethoscope, UserCheck, UserX } from 'lucide-react'
+import { useMemo, useState, useEffect } from 'react'
+import { ChevronRight, Lock, Search, Stethoscope, Unlock } from 'lucide-react'
+import { isExpired } from './PharmacistDetailModal'
+import { getDocumentSignedUrl } from '../pharmacist/approvalUtils'
 
 function getInitials(name = '') {
-  const parts = name.trim().split(/\s+/)
-  if (parts.length === 0) return 'DS'
+  const parts = String(name || '').trim().split(/\s+/)
+  if (parts.length === 0 || !parts[0]) return 'DS'
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
 }
 
+function TableUserAvatar({ src, portraitPath, name, isSuspended }) {
+  const [failed, setFailed] = useState(false)
+  const [resolvedUrl, setResolvedUrl] = useState(src || null)
+  const toneClass = isSuspended ? ' warn' : ''
+
+  useEffect(() => {
+    setFailed(false)
+    if (src) {
+      setResolvedUrl(src)
+      return
+    }
+    const rawPath = portraitPath
+    if (!rawPath) {
+      setResolvedUrl(null)
+      return
+    }
+    if (rawPath.startsWith('http://') || rawPath.startsWith('https://')) {
+      setResolvedUrl(rawPath)
+      return
+    }
+    let isMounted = true
+    getDocumentSignedUrl(rawPath)
+      .then((url) => {
+        if (isMounted && url) {
+          setResolvedUrl(url)
+        }
+      })
+      .catch(() => {})
+
+    return () => {
+      isMounted = false
+    }
+  }, [src, portraitPath])
+
+  const displaySrc = resolvedUrl || src
+
+  return (
+    <span className={`ut-avatar${toneClass}`}>
+      {displaySrc && !failed ? (
+        <img
+          src={displaySrc}
+          alt=""
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        getInitials(name)
+      )}
+    </span>
+  )
+}
+
+function formatDate(iso) {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (isNaN(d.getTime())) return '—'
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`
+}
+
 /**
  * PharmacistTable component
- * Danh sách hiển thị và tìm kiếm / lọc Dược sĩ
+ * Hiển thị danh sách Dược sĩ, chuẩn hóa thiết kế đồng bộ hoàn toàn với UserTable (Quản lý người dùng)
  */
 export default function PharmacistTable({
   pharmacists = [],
   loading = false,
-  onAction, // (pharmacist, 'suspend' | 'activate') => void
+  onAction, // (pharmacist, 'suspend' | 'activate', reason) => void
   onDetail, // (pharmacist) => void
 }) {
   const [search, setSearch] = useState('')
@@ -38,6 +98,7 @@ export default function PharmacistTable({
     return pharmacists.filter((p) => {
       const name = (p.users?.full_name || p.fullName || '').toLowerCase()
       const email = (p.users?.email || p.email || '').toLowerCase()
+      const phone = (p.users?.phone || p.phone || '').toLowerCase()
       const licence = (p.licence_number || p.license || '').toLowerCase()
       const workplace = (p.workplace || '').toLowerCase()
       const specs = Array.isArray(p.specialties) ? p.specialties.join(' ').toLowerCase() : ''
@@ -48,6 +109,7 @@ export default function PharmacistTable({
         const match =
           name.includes(q) ||
           email.includes(q) ||
+          phone.includes(q) ||
           licence.includes(q) ||
           workplace.includes(q) ||
           specs.includes(q)
@@ -76,15 +138,15 @@ export default function PharmacistTable({
 
   return (
     <section className="panel" style={{ borderRadius: 8, overflow: 'hidden' }}>
-      {/* ── Toolbar: Tìm kiếm & Lọc ── */}
+      {/* ── Toolbar: Tìm kiếm & Lọc (Đồng bộ chuẩn UserTable) ── */}
       <div className="toolbar" style={{ flexWrap: 'wrap', gap: 10, padding: '14px 16px' }}>
-        <div className="search" style={{ minWidth: 260, borderRadius: 6 }}>
+        <div className="search" style={{ flex: '1 1 280px', minWidth: 260, borderRadius: 6 }}>
           <Search aria-hidden="true" />
           <input
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Tìm Dược sĩ theo tên, CCHN, nơi công tác, chuyên môn…"
+            placeholder="Tìm theo tên, số điện thoại, email, số CCHN, nơi công tác…"
             aria-label="Tìm kiếm Dược sĩ"
           />
         </div>
@@ -118,17 +180,17 @@ export default function PharmacistTable({
         </select>
       </div>
 
-      {/* ── Bảng dữ liệu ── */}
+      {/* ── Bảng dữ liệu (Đồng bộ hoàn toàn class ut- của UserTable) ── */}
       <div className="table-wrap">
         <table>
           <thead>
             <tr>
-              <th style={{ width: '25%' }}>DƯỢC SĨ</th>
-              <th style={{ width: '20%' }}>CCHN & NƠI CÔNG TÁC</th>
-              <th style={{ width: '21%' }}>CHUYÊN MÔN & KN</th>
-              <th style={{ width: '11%' }}>TRỰC TUYẾN</th>
+              <th style={{ width: '28%' }}>DƯỢC SĨ</th>
+              <th style={{ width: '20%' }}>NƠI CÔNG TÁC</th>
+              <th style={{ width: '18%' }}>CHUYÊN MÔN</th>
+              <th style={{ width: '12%' }}>NGÀY THAM GIA</th>
               <th style={{ width: '11%' }}>TRẠNG THÁI</th>
-              <th style={{ textAlign: 'right', width: '12%', minWidth: 165 }}>THAO TÁC</th>
+              <th style={{ textAlign: 'right', width: '16%', minWidth: 190 }}>THAO TÁC</th>
             </tr>
           </thead>
           <tbody>
@@ -145,7 +207,7 @@ export default function PharmacistTable({
                     <Stethoscope style={{ width: 36, height: 36, color: 'var(--muted)', opacity: 0.6 }} />
                     <strong style={{ fontSize: 16, margin: '8px 0 4px' }}>Không tìm thấy Dược sĩ</strong>
                     <span style={{ fontSize: 13, color: 'var(--muted)' }}>
-                      Không có kết quả nào phù hợp với bộ lọc hiện tại.
+                      Không có tài khoản dược sĩ nào phù hợp với bộ lọc hiện tại.
                     </span>
                   </div>
                 </td>
@@ -154,209 +216,113 @@ export default function PharmacistTable({
               filtered.map((p) => {
                 const id = p.user_id || p.id
                 const fullName = p.users?.full_name || p.fullName || 'Dược sĩ'
-                const email = p.users?.email || p.email || '—'
-                const avatarUrl = p.users?.avatar_url
-                const licence = p.licence_number || p.license || '—'
+                const contact = p.users?.email || p.email || p.users?.phone || p.phone || 'Chưa cập nhật'
+                const avatarSrc =
+                  p.users?.avatar_url ||
+                  p.avatar_url ||
+                  p.avatar ||
+                  p.photo_url ||
+                  (p.portrait_url && p.portrait_url.startsWith('http') ? p.portrait_url : null)
+                const portraitPath =
+                  p.portrait_path ||
+                  p.portrait_url ||
+                  p.application?.portrait_path
+
                 const workplace = p.workplace || 'Chưa cập nhật nơi công tác'
-                const expYears = p.years_experience ?? 0
                 const isSuspended = Boolean(p.suspended)
                 const isOnDuty = Boolean(p.on_duty)
                 const specs = Array.isArray(p.specialties) ? p.specialties : []
+                const createdAt = p.created_at || p.users?.created_at
+
+                // Kiểm tra hết hạn CCHN & giấy phép
+                const licenceExpiresOn = p.licence_expires_on || p.license_expires_on
+                const expiresOn = p.expires_on
+                const isLicenceExpired = Boolean(p.is_licence_expired || p.licence_expired) || isExpired(licenceExpiresOn)
+                const isExpiresOnExpired = Boolean(p.is_expired || p.expired) || isExpired(expiresOn)
+                const hasExpired = isLicenceExpired || isExpiresOnExpired
+                const expiredReason = isLicenceExpired
+                  ? 'Chứng chỉ CCHN đã hết hạn'
+                  : isExpiresOnExpired
+                  ? 'Hiệu lực giấy phép đã hết hạn'
+                  : 'Giấy tờ/chứng chỉ đã hết hạn'
 
                 return (
                   <tr key={id}>
-                    {/* Cột 1: Dược sĩ (Họ tên + email + avatar) */}
                     <td>
-                      <div className="person" style={{ gap: 12 }}>
-                        {avatarUrl ? (
-                          <img
-                            src={avatarUrl}
-                            alt={fullName}
-                            style={{
-                              width: 36,
-                              height: 36,
-                              borderRadius: '50%',
-                              objectFit: 'cover',
-                            }}
-                          />
-                        ) : (
-                          <span
-                            className="avatar"
-                            style={{
-                              width: 36,
-                              height: 36,
-                              fontSize: 12,
-                              fontWeight: 600,
-                              background: isSuspended ? '#f3f4f6' : 'var(--pale)',
-                              color: isSuspended ? 'var(--muted)' : 'var(--forest)',
-                            }}
-                          >
-                            {getInitials(fullName)}
-                          </span>
-                        )}
-                        <div>
-                          <strong style={{ fontSize: 13.5, color: isSuspended ? 'var(--muted)' : 'var(--ink)' }}>
-                            DS. {fullName}
-                          </strong>
-                          <small style={{ fontSize: 12, color: 'var(--muted)' }}>{email}</small>
+                      <div className="ut-person">
+                        <TableUserAvatar
+                          src={avatarSrc}
+                          portraitPath={portraitPath}
+                          name={fullName}
+                          isSuspended={isSuspended}
+                        />
+                        <div className="ut-person-text">
+                          <strong title={fullName}>DS. {fullName}</strong>
+                          <span title={contact}>{contact}</span>
                         </div>
                       </div>
                     </td>
 
-                    {/* Cột 2: CCHN & Nơi công tác */}
-                    <td>
-                      <div style={{ fontSize: 12.5, fontWeight: 500, color: 'var(--forest)' }}>
-                        {licence}
-                      </div>
-                      <div
-                        style={{
-                          fontSize: 11.5,
-                          color: 'var(--muted)',
-                          marginTop: 3,
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 4,
-                        }}
-                      >
-                        <Building2 style={{ width: 12, height: 12, flexShrink: 0 }} />
-                        <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                          {workplace}
-                        </span>
-                      </div>
+                    <td className="ut-cell-text" title={workplace}>
+                      {workplace}
                     </td>
 
-                    {/* Cột 3: Chuyên môn & Kinh nghiệm */}
+                    <td className="ut-role" title={specs.join(', ')}>
+                      {specs.length > 0 ? specs.join(', ') : 'Dược lâm sàng'}
+                    </td>
+
+                    <td className="ut-cell-muted">
+                      {formatDate(createdAt)}
+                    </td>
+
                     <td>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 4 }}>
-                        {specs.length > 0 ? (
-                          specs.map((s) => (
-                            <span
-                              key={s}
-                              style={{
-                                fontSize: 11,
-                                padding: '2px 7px',
-                                background: '#f0f4f0',
-                                color: 'var(--forest)',
-                                borderRadius: 4,
-                                border: '1px solid #dce6dc',
-                              }}
-                            >
-                              {s}
-                            </span>
-                          ))
-                        ) : (
-                          <span style={{ fontSize: 12, color: 'var(--muted)' }}>—</span>
-                        )}
-                      </div>
-                      <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                        {expYears > 0 ? `${expYears} năm kinh nghiệm` : 'Dược sĩ mới tốt nghiệp'}
+                      <span className={`ut-state ${isSuspended ? 'danger' : 'ok'}`}>
+                        {isSuspended ? 'Tạm ngưng' : (isOnDuty ? 'Đang trực' : 'Hoạt động')}
                       </span>
                     </td>
 
-                    {/* Cột 4: Trực tuyến (On Duty) */}
-                    <td>
-                      {isOnDuty ? (
-                        <span className="status positive" style={{ fontSize: 12 }}>
-                          <i aria-hidden="true" /> Đang trực
-                        </span>
-                      ) : (
-                        <span className="status" style={{ fontSize: 12, color: 'var(--muted)' }}>
-                          <i aria-hidden="true" style={{ background: '#94a3b8' }} /> Ngoại tuyến
-                        </span>
-                      )}
-                    </td>
-
-                    {/* Cột 5: Trạng thái (Hoạt động / Tạm ngưng) */}
-                    <td>
-                      {isSuspended ? (
-                        <div>
-                          <span className="status danger" style={{ fontSize: 12 }}>
-                            <i aria-hidden="true" /> Tạm ngưng
-                          </span>
-                          {p.suspension_reason && (
-                            <small
-                              style={{
-                                display: 'block',
-                                fontSize: 11,
-                                color: 'var(--red)',
-                                marginTop: 2,
-                                maxWidth: 160,
-                                whiteSpace: 'nowrap',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                              }}
-                              title={p.suspension_reason}
-                            >
-                              {p.suspension_reason}
-                            </small>
-                          )}
-                        </div>
-                      ) : (
-                        <span className="status positive" style={{ fontSize: 12 }}>
-                          <i aria-hidden="true" /> Đang hoạt động
-                        </span>
-                      )}
-                    </td>
-
-                    {/* Cột 6: Thao tác (Xem chi tiết + Kích hoạt hoặc Tạm ngưng) */}
-                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, justifyContent: 'flex-end' }}>
-                        <button
-                          type="button"
-                          className="link"
-                          style={{
-                            fontSize: 12.5,
-                            fontWeight: 600,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 4,
-                            color: 'var(--forest)',
-                            textDecoration: 'none',
-                            padding: '3px 8px',
-                            borderRadius: 4,
-                            background: '#eef4ed',
-                            border: '1px solid #d4e2d3',
-                            marginRight: 0,
-                          }}
-                          onClick={() => onDetail && onDetail(p)}
-                          title="Xem chi tiết thông tin hồ sơ và ảnh file đính kèm"
-                        >
-                          <Eye style={{ width: 13, height: 13 }} /> Chi tiết
-                        </button>
-
+                    <td style={{ textAlign: 'right' }}>
+                      <div
+                        className="ut-actions"
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'flex-end',
+                          gap: 8,
+                          width: '100%',
+                        }}
+                      >
                         {isSuspended ? (
                           <button
                             type="button"
-                            className="link green"
-                            style={{
-                              fontSize: 12.5,
-                              fontWeight: 600,
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 4,
-                              marginRight: 0,
-                            }}
-                            onClick={() => onAction(p, 'activate')}
+                            className="ut-act"
+                            style={{ minWidth: 96, justifyContent: 'center' }}
+                            onClick={() => onAction && onAction(p, 'activate')}
+                            title="Kích hoạt lại tài khoản"
                           >
-                            <UserCheck style={{ width: 13, height: 13 }} /> Kích hoạt
+                            <Unlock aria-hidden="true" /> Mở khóa
                           </button>
                         ) : (
                           <button
                             type="button"
-                            className="link red"
-                            style={{
-                              fontSize: 12.5,
-                              fontWeight: 600,
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 4,
-                              marginRight: 0,
-                            }}
-                            onClick={() => onAction(p, 'suspend')}
+                            className={`ut-act ${hasExpired ? 'danger' : ''}`}
+                            style={{ minWidth: 96, justifyContent: 'center' }}
+                            onClick={() => onAction && onAction(p, 'suspend', hasExpired ? expiredReason : '')}
+                            title={hasExpired ? 'Tạm ngưng do có giấy phép hết hạn' : 'Tạm ngưng tài khoản'}
                           >
-                            <UserX style={{ width: 13, height: 13 }} /> Tạm ngưng
+                            <Lock aria-hidden="true" /> {hasExpired ? 'Tạm ngưng (Hết hạn)' : 'Tạm ngưng'}
                           </button>
                         )}
+                        <button
+                          type="button"
+                          className="user-row-expand-btn"
+                          style={{ marginLeft: 0, flexShrink: 0 }}
+                          onClick={() => onDetail && onDetail(p)}
+                          title="Xem chi tiết"
+                          aria-label={`Xem chi tiết DS. ${fullName}`}
+                        >
+                          <ChevronRight className="user-row-expand-icon" />
+                        </button>
                       </div>
                     </td>
                   </tr>

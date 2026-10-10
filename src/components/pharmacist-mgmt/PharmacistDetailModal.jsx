@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
+  AlertCircle,
+  AlertTriangle,
   Building2,
   CheckCircle2,
   Copy,
@@ -23,6 +25,27 @@ import {
 import { getPharmacistApplications, getPharmacistDetail } from '../../services/api'
 import { getDocumentSignedUrl } from '../pharmacist/approvalUtils'
 
+export function isExpired(val) {
+  if (val === null || val === undefined || val === '') return false
+  if (typeof val === 'boolean') return val
+  if (typeof val === 'object' && val !== null) {
+    if (val.expired !== undefined) return Boolean(val.expired)
+    if (val.is_expired !== undefined) return Boolean(val.is_expired)
+  }
+  const d = new Date(val)
+  if (!isNaN(d.getTime())) {
+    return d.getTime() < Date.now()
+  }
+  return false
+}
+
+function formatDateOnly(iso) {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (isNaN(d.getTime())) return String(iso)
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`
+}
+
 function formatDate(iso) {
   if (!iso) return '—'
   const d = new Date(iso)
@@ -30,10 +53,50 @@ function formatDate(iso) {
   return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
+function formatDateTime(iso) {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (isNaN(d.getTime())) return '—'
+  const p = (n) => String(n).padStart(2, '0')
+  return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
+function getInitials(name = '') {
+  const parts = String(name).trim().split(/\s+/)
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
+}
+
+function HeroAvatar({ src, name }) {
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    setFailed(false)
+  }, [src])
+
+  return (
+    <span className="ud-hero-avatar">
+      {src && !failed ? (
+        <img src={src} alt="" onError={() => setFailed(true)} />
+      ) : (
+        getInitials(name)
+      )}
+    </span>
+  )
+}
+
+function Row({ label, children, isMono = false }) {
+  return (
+    <div className="ud-row">
+      <dt>{label}</dt>
+      <dd className={isMono ? 'mono' : ''}>{children || '—'}</dd>
+    </div>
+  )
+}
+
 /**
  * PharmacistDetailModal component
- * Header hoàn toàn tối giản, toàn bộ thông tin Dược sĩ được đưa vào vùng body riêng biệt,
- * hiển thị theo các tab tiêu mục và liệt kê đơn giản, rõ ràng, dễ nhìn.
+ * Thiết kế thống nhất đồng bộ với UserDetailModal & UserGeneralTab
  */
 export default function PharmacistDetailModal({
   open,
@@ -47,15 +110,23 @@ export default function PharmacistDetailModal({
   const [loading, setLoading] = useState(true)
   const [copied, setCopied] = useState(false)
   const [docList, setDocList] = useState([])
+  const [comparisonPairs, setComparisonPairs] = useState([])
   const [docLoading, setDocLoading] = useState(false)
   const [zoomImage, setZoomImage] = useState(null)
+  const [confirmActivateOpen, setConfirmActivateOpen] = useState(false)
+  const [keepSuspendOpen, setKeepSuspendOpen] = useState(false)
+  const [keepSuspendReason, setKeepSuspendReason] = useState('')
 
   useEffect(() => {
     if (!open || !pharmacist) {
       setDetail(null)
       setApplication(null)
       setDocList([])
+      setComparisonPairs([])
       setZoomImage(null)
+      setConfirmActivateOpen(false)
+      setKeepSuspendOpen(false)
+      setKeepSuspendReason('')
       setActiveTab('general')
       return
     }
@@ -122,67 +193,130 @@ export default function PharmacistDetailModal({
     }
   }, [open, pharmacist])
 
-  // Trích xuất tất cả tệp tài liệu và lấy signed URL
+  // Chuẩn hóa loại tài liệu (Canonical Kind) để tránh trùng lặp
+  const getCanonicalKind = (rawKind, rawTitle) => {
+    const k = (rawKind || '').trim().toUpperCase()
+    const t = (rawTitle || '').trim().toLowerCase()
+    if (k === 'CCHN' || k === 'CERTIFICATE' || k === 'PRACTICE_CERTIFICATE' || /cchn|hành nghề/i.test(t) || /cchn|hành nghề/i.test(k)) {
+      return 'CCHN'
+    }
+    if (k === 'CCCD_FRONT' || (/cccd|căn cước|định danh/i.test(t) && /trước|front/i.test(t))) {
+      return 'CCCD_FRONT'
+    }
+    if (k === 'CCCD_BACK' || (/cccd|căn cước|định danh/i.test(t) && /sau|back/i.test(t))) {
+      return 'CCCD_BACK'
+    }
+    if (k === 'CCCD' || /cccd|căn cước|định danh/i.test(t)) {
+      return 'CCCD_FRONT'
+    }
+    if (k === 'DEGREE' || k === 'DIPLOMA' || /bằng|đào tạo|cme|chuyên môn/i.test(t)) {
+      return 'DEGREE'
+    }
+    if (k === 'PORTRAIT' || k === 'AVATAR' || /chân dung|avatar|ảnh thẻ/i.test(t)) {
+      return 'PORTRAIT'
+    }
+    if (k === 'PAYMENT_QR' || k === 'BANK_QR' || /thanh toán|qr|ngân hàng/i.test(t)) {
+      return 'PAYMENT_QR'
+    }
+    return k || 'OTHER'
+  }
+
+  // Trích xuất tất cả tệp tài liệu và lấy signed URL - Đảm bảo mỗi kind chỉ có DUY NHẤT 1 bản
   const resolveAndSetDocuments = async (profileData, appData) => {
     setDocLoading(true)
     const rawDocs = []
 
-    // 1. CCHN (Chứng chỉ hành nghề)
+    const creds = Array.isArray(profileData?.pharmacist_credentials)
+      ? profileData.pharmacist_credentials
+      : []
+
+    // 1. CCHN (Chứng chỉ hành nghề) - Chọn 1 bản chính thức duy nhất
+    const verifiedCchn = [...creds]
+      .filter((c) => Boolean(c.verified) && getCanonicalKind(c.kind, c.title) === 'CCHN')
+      .sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0))[0]
+
     const certPath =
+      verifiedCchn?.file_path ||
       appData?.certificate_path ||
       appData?.license_path ||
       profileData?.certificate_path ||
       profileData?.license_path
+
     if (certPath) {
       rawDocs.push({
         id: 'cert',
+        kind: 'CCHN',
         title: 'Chứng chỉ hành nghề (CCHN)',
         category: 'Hồ sơ pháp lý',
         tag: 'Bắt buộc',
         tagColor: 'var(--forest)',
         path: certPath,
+        expires_on: verifiedCchn?.expires_on || profileData?.licence_expires_on || appData?.licence_expires_on,
+        reference: verifiedCchn?.reference || profileData?.licence_number || appData?.licence_number,
+        issuer: verifiedCchn?.issuer || profileData?.licence_issuer || appData?.licence_issuer,
       })
     }
 
-    // 2. Căn cước công dân (Mặt trước / Mặt sau)
+    // 2. Căn cước công dân (Mặt trước / Mặt sau) - Tối đa 1 ảnh cho mỗi mặt
     const idPaths = Array.isArray(appData?.id_document_paths)
       ? appData.id_document_paths
       : Array.isArray(profileData?.id_document_paths)
-      ? profileData.id_document_paths
-      : []
-    idPaths.forEach((path, idx) => {
+        ? profileData.id_document_paths
+        : []
+
+    if (idPaths[0]) {
       rawDocs.push({
-        id: `id_${idx}`,
-        title: idx === 0 ? 'Căn cước công dân (Mặt trước)' : idx === 1 ? 'Căn cước công dân (Mặt sau)' : `CCCD Đính kèm #${idx + 1}`,
+        id: 'id_0',
+        kind: 'CCCD_FRONT',
+        title: 'Căn cước công dân (Mặt trước)',
         category: 'Định danh cá nhân',
         tag: 'Định danh',
         tagColor: '#2563eb',
-        path,
+        path: idPaths[0],
       })
-    })
-
-    // 3. Chứng chỉ đào tạo bổ sung
-    const extraPaths = Array.isArray(appData?.extra_certificate_paths)
-      ? appData.extra_certificate_paths
-      : Array.isArray(profileData?.extra_certificate_paths)
-      ? profileData.extra_certificate_paths
-      : []
-    extraPaths.forEach((path, idx) => {
+    }
+    if (idPaths[1]) {
       rawDocs.push({
-        id: `extra_${idx}`,
-        title: `Chứng chỉ đào tạo / Bổ sung #${idx + 1}`,
+        id: 'id_1',
+        kind: 'CCCD_BACK',
+        title: 'Căn cước công dân (Mặt sau)',
+        category: 'Định danh cá nhân',
+        tag: 'Định danh',
+        tagColor: '#2563eb',
+        path: idPaths[1],
+      })
+    }
+
+    // 3. Chứng chỉ đào tạo / Bổ sung - Chỉ lấy 1 bản đại diện
+    const verifiedDegree = [...creds]
+      .filter((c) => Boolean(c.verified) && getCanonicalKind(c.kind, c.title) === 'DEGREE')
+      .sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0))[0]
+
+    const extraPath =
+      verifiedDegree?.file_path ||
+      (Array.isArray(appData?.extra_certificate_paths) ? appData.extra_certificate_paths[0] : null) ||
+      (Array.isArray(profileData?.extra_certificate_paths) ? profileData.extra_certificate_paths[0] : null)
+
+    if (extraPath) {
+      rawDocs.push({
+        id: 'extra_0',
+        kind: 'DEGREE',
+        title: 'Chứng chỉ đào tạo / Bổ sung',
         category: 'Chuyên môn y dược',
         tag: 'Bổ sung',
         tagColor: '#d97706',
-        path,
+        path: extraPath,
+        expires_on: verifiedDegree?.expires_on,
+        reference: verifiedDegree?.reference,
       })
-    })
+    }
 
-    // 4. Ảnh chân dung
+    // 4. Ảnh chân dung (Duy nhất 1)
     const portraitPath = appData?.portrait_path || profileData?.portrait_path
     if (portraitPath) {
       rawDocs.push({
         id: 'portrait',
+        kind: 'PORTRAIT',
         title: 'Ảnh chân dung Dược sĩ',
         category: 'Hồ sơ cá nhân',
         tag: 'Chân dung',
@@ -191,11 +325,12 @@ export default function PharmacistDetailModal({
       })
     }
 
-    // 5. Mã QR tài khoản nhận tiền
+    // 5. Mã QR tài khoản nhận tiền (Duy nhất 1)
     const qrPath = appData?.payment_qr_path || profileData?.payment_qr_path
     if (qrPath) {
       rawDocs.push({
         id: 'payment_qr',
+        kind: 'PAYMENT_QR',
         title: 'Mã QR thanh toán ngân hàng',
         category: 'Thanh toán & Đối soát',
         tag: 'Thanh toán',
@@ -204,27 +339,210 @@ export default function PharmacistDetailModal({
       })
     }
 
-    // Tải đồng thời signed URL
-    const resolved = await Promise.all(
-      rawDocs.map(async (doc) => {
-        if (!doc.path) return { ...doc, url: null, error: 'Không có đường dẫn tệp' }
-        if (doc.path.startsWith('http://') || doc.path.startsWith('https://')) {
-          return { ...doc, url: doc.path, error: null }
-        }
-        try {
-          const signedUrl = await getDocumentSignedUrl(doc.path)
-          return {
-            ...doc,
-            url: signedUrl,
-            error: signedUrl ? null : 'Không thể lấy liên kết ảnh bảo mật',
-          }
-        } catch (err) {
-          return { ...doc, url: null, error: err.message || 'Lỗi tải ảnh' }
+    // 6. Xử lý các loại giấy tờ verified khác (nếu có kind mới hoàn toàn chưa xuất hiện ở trên)
+    const existingKinds = new Set(rawDocs.map((d) => d.kind))
+    creds
+      .filter((c) => Boolean(c.verified))
+      .forEach((cred) => {
+        const k = getCanonicalKind(cred.kind, cred.title)
+        if (cred.file_path && !existingKinds.has(k)) {
+          existingKinds.add(k)
+          rawDocs.push({
+            id: `cred_${cred.id}`,
+            kind: k,
+            title: cred.title || `Tài liệu (${k})`,
+            category: 'Hồ sơ chuyên môn',
+            tag: 'Đã duyệt',
+            tagColor: 'var(--forest)',
+            path: cred.file_path,
+            expires_on: cred.expires_on,
+            reference: cred.reference,
+            issuer: cred.issuer,
+          })
         }
       })
+
+    // 7. Xây dựng danh sách ghép cặp đối chiếu (Pairing: Cũ 🆚 Mới)
+    // Mỗi kind chỉ hiển thị DUY NHẤT 1 bản cập nhật mới nhất
+    const unverifiedCreds = creds.filter((c) => !c.verified)
+    const verifiedCreds = creds.filter((c) => Boolean(c.verified))
+
+    // Sắp xếp các bản unverified mới nhất lên đầu để lấy đúng bản mới nhất
+    const sortedUnverified = [...unverifiedCreds].sort(
+      (a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0)
     )
 
-    setDocList(resolved)
+    const seenKindsInPairs = new Set()
+    const rawPairs = []
+
+    sortedUnverified.forEach((newCred) => {
+      const kind = getCanonicalKind(newCred.kind, newCred.title)
+      if (seenKindsInPairs.has(kind)) return
+      seenKindsInPairs.add(kind)
+
+      // Tìm bản cũ (verified mới nhất cùng kind)
+      const sortedVerified = [...verifiedCreds]
+        .filter((c) => getCanonicalKind(c.kind, c.title) === kind)
+        .sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0))
+      let oldCred = sortedVerified[0]
+
+      // Nếu không có trong pharmacist_credentials, fallback sang application/profile gốc
+      if (!oldCred) {
+        if (kind === 'CCHN') {
+          const cPath = appData?.certificate_path || profileData?.certificate_path
+          if (cPath) {
+            oldCred = {
+              title: 'Chứng chỉ hành nghề (CCHN)',
+              file_path: cPath,
+              reference: profileData?.licence_number || appData?.licence_number,
+              issuer: profileData?.licence_issuer || appData?.licence_issuer,
+              expires_on: profileData?.licence_expires_on || appData?.licence_expires_on,
+              verified: true,
+            }
+          }
+        } else if (kind === 'CCCD_FRONT') {
+          const idPath = appData?.id_document_paths?.[0] || profileData?.id_document_paths?.[0]
+          if (idPath) {
+            oldCred = {
+              title: 'Căn cước công dân (Mặt trước)',
+              file_path: idPath,
+              verified: true,
+            }
+          }
+        } else if (kind === 'DEGREE') {
+          const ePath = appData?.extra_certificate_paths?.[0] || profileData?.extra_certificate_paths?.[0]
+          if (ePath) {
+            oldCred = {
+              title: 'Chứng chỉ đào tạo / Bổ sung',
+              file_path: ePath,
+              verified: true,
+            }
+          }
+        }
+      }
+
+      let pairTitle = 'Tài liệu cập nhật'
+      if (kind === 'CCHN') pairTitle = 'Chứng chỉ hành nghề (CCHN)'
+      else if (kind === 'CCCD_FRONT') pairTitle = 'Căn cước công dân (Mặt trước)'
+      else if (kind === 'CCCD_BACK') pairTitle = 'Căn cước công dân (Mặt sau)'
+      else if (kind === 'DEGREE') pairTitle = 'Bằng cấp / Chứng chỉ đào tạo'
+      else if (newCred.title) pairTitle = newCred.title
+
+      rawPairs.push({
+        id: newCred.id,
+        kind: kind,
+        title: pairTitle,
+        oldDoc: oldCred ? { ...oldCred, path: oldCred.file_path || oldCred.path } : null,
+        newDoc: {
+          ...newCred,
+          path: newCred.file_path || newCred.path,
+          reference:
+            newCred.reference ||
+            newCred.licence_number ||
+            newCred.license_number ||
+            newCred.certificate_number ||
+            newCred.certificateNumber ||
+            newCred.credential_number ||
+            newCred.cchn ||
+            (kind === 'CCHN' ? (oldCred?.reference || profileData?.licence_number || appData?.licence_number) : null),
+          issuer:
+            newCred.issuer ||
+            newCred.licence_issuer ||
+            newCred.issued_by ||
+            newCred.issue_place ||
+            (kind === 'CCHN' ? (oldCred?.issuer || profileData?.licence_issuer || appData?.licence_issuer) : null),
+          issued_on:
+            newCred.issued_on ||
+            newCred.issued_at ||
+            newCred.issue_date ||
+            (kind === 'CCHN' ? (oldCred?.issued_on || oldCred?.issued_at || profileData?.licence_year || appData?.licence_year) : null),
+        },
+      })
+    })
+
+    // Tải đồng thời signed URL cho cả docList và comparisonPairs
+    const [resolvedDocs, resolvedPairs] = await Promise.all([
+      Promise.all(
+        rawDocs.map(async (doc) => {
+          if (!doc.path) return { ...doc, url: null, error: 'Không có đường dẫn tệp' }
+          if (doc.path.startsWith('http://') || doc.path.startsWith('https://')) {
+            return { ...doc, url: doc.path, error: null }
+          }
+          try {
+            const signedUrl = await getDocumentSignedUrl(doc.path)
+            return {
+              ...doc,
+              url: signedUrl,
+              error: signedUrl ? null : 'Không thể lấy liên kết ảnh bảo mật',
+            }
+          } catch (err) {
+            return { ...doc, url: null, error: err.message || 'Lỗi tải ảnh' }
+          }
+        })
+      ),
+      Promise.all(
+        rawPairs.map(async (pair) => {
+          let oldUrl = null
+          let newUrl = null
+
+          if (pair.oldDoc?.path) {
+            try {
+              oldUrl = pair.oldDoc.path.startsWith('http')
+                ? pair.oldDoc.path
+                : await getDocumentSignedUrl(pair.oldDoc.path)
+            } catch (e) {
+              console.warn('Lỗi lấy url oldDoc:', e)
+            }
+          }
+
+          if (pair.newDoc?.path) {
+            try {
+              newUrl = pair.newDoc.path.startsWith('http')
+                ? pair.newDoc.path
+                : await getDocumentSignedUrl(pair.newDoc.path)
+            } catch (e) {
+              console.warn('Lỗi lấy url newDoc:', e)
+            }
+          }
+
+          return {
+            ...pair,
+            oldDoc: pair.oldDoc ? { ...pair.oldDoc, url: oldUrl } : null,
+            newDoc: pair.newDoc ? { ...pair.newDoc, url: newUrl } : null,
+          }
+        })
+      ),
+    ])
+
+    // Đảm bảo mỗi kind chỉ xuất hiện duy nhất 1 lần trong gallery
+    // và KHÔNG lặp lại tài liệu đã nằm trong khung đối chiếu (ví dụ CCHN)
+    const pairKinds = new Set(resolvedPairs.map((p) => p.kind))
+    const pairPaths = new Set(
+      resolvedPairs.flatMap((p) => [p.oldDoc?.path, p.newDoc?.path, p.oldDoc?.url, p.newDoc?.url]).filter(Boolean)
+    )
+    const uniqueDocsByKind = []
+    const seenFinalKinds = new Set()
+    for (const doc of resolvedDocs) {
+      const cKind = getCanonicalKind(doc.kind, doc.title)
+      if (
+        pairKinds.has(cKind) ||
+        (doc.path && pairPaths.has(doc.path)) ||
+        (doc.url && pairPaths.has(doc.url)) ||
+        (cKind === 'CCHN')
+      ) {
+        continue
+      }
+      if (!seenFinalKinds.has(cKind)) {
+        seenFinalKinds.add(cKind)
+        uniqueDocsByKind.push({ ...doc, kind: cKind })
+      }
+    }
+
+    setDocList(uniqueDocsByKind)
+    setComparisonPairs(resolvedPairs)
+    if (Boolean(profileData?.suspended) && resolvedPairs.length > 0) {
+      setActiveTab('docs')
+    }
     setDocLoading(false)
   }
 
@@ -247,10 +565,57 @@ export default function PharmacistDetailModal({
   const createdAt = p.created_at || p.users?.created_at
   const appCreatedAt = app.created_at || createdAt
 
+  // ── Kiểm tra thời hạn giấy phép & CCHN (licence_expires_on & expires_on) ──
+  const licenceExpiresOn =
+    p.licence_expires_on ??
+    app.licence_expires_on ??
+    p.license_expires_on ??
+    app.license_expires_on
+
+  const expiresOn =
+    p.expires_on ??
+    app.expires_on
+
+  const isLicenceExpired =
+    Boolean(p.is_licence_expired || app.is_licence_expired || p.licence_expired || app.licence_expired) ||
+    isExpired(licenceExpiresOn)
+
+  const isExpiresOnExpired =
+    Boolean(p.is_expired || app.is_expired || p.expired || app.expired) ||
+    isExpired(expiresOn)
+
+  const hasExpiredField = isLicenceExpired || isExpiresOnExpired
+
+  const expiredReason = [
+    isLicenceExpired
+      ? `Chứng chỉ CCHN đã hết hạn${licenceExpiresOn && typeof licenceExpiresOn === 'string' ? ` (${formatDateOnly(licenceExpiresOn)})` : ''}`
+      : '',
+    isExpiresOnExpired
+      ? `Hiệu lực giấy phép đã hết hạn${expiresOn && typeof expiresOn === 'string' ? ` (${formatDateOnly(expiresOn)})` : ''}`
+      : '',
+  ]
+    .filter(Boolean)
+    .join('; ') || 'Chứng chỉ/giấy phép đã hết hạn'
+
+  const targetNewExpiry =
+    comparisonPairs.find((pair) => pair.newDoc?.expires_on)?.newDoc?.expires_on ||
+    comparisonPairs[0]?.newDoc?.expires_on
+
   // Thông tin ngân hàng lấy từ application hoặc profile
   const bankName = app.bank_name || p.bank_name || 'Chưa liên kết ngân hàng'
   const accountNumber = app.account_number || p.account_number || '—'
   const accountHolder = app.account_holder_name || p.account_holder_name || fullName
+
+  const portraitDoc = docList.find((d) => d.kind === 'PORTRAIT')
+  // Ưu tiên chính xác avatar profile của tài khoản để đồng bộ hoàn toàn với table list
+  const profileAvatarUrl =
+    p?.users?.avatar_url ||
+    p?.avatar_url ||
+    p?.avatar ||
+    p?.photo_url ||
+    portraitDoc?.url ||
+    (portraitDoc?.path && portraitDoc.path.startsWith('http') ? portraitDoc.path : null) ||
+    (p?.portrait_url && p.portrait_url.startsWith('http') ? p.portrait_url : null)
 
   const handleCopyLicence = () => {
     if (licenceNumber && licenceNumber !== '—') {
@@ -283,7 +648,7 @@ export default function PharmacistDetailModal({
             position: 'relative',
             background: '#fff',
             borderRadius: 10,
-            width: 'min(860px, 100%)',
+            width: 'min(880px, 100%)',
             maxHeight: '90vh',
             display: 'flex',
             flexDirection: 'column',
@@ -295,7 +660,7 @@ export default function PharmacistDetailModal({
           }}
           onClick={(e) => e.stopPropagation()}
         >
-          {/* ── 1. MODAL HEADER (TỐI GIẢN HOÀN TOÀN, CHỈ CÓ TIÊU ĐỀ & NÚT ĐÓNG) ── */}
+          {/* ── 1. MODAL HEADER ── */}
           <div
             style={{
               padding: '14px 20px',
@@ -306,33 +671,73 @@ export default function PharmacistDetailModal({
               background: '#fff',
             }}
           >
-            <h2 style={{ fontSize: 16, fontWeight: 600, color: 'var(--forest)', margin: 0 }}>
-              Chi tiết Dược sĩ
-            </h2>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <h2 style={{ fontSize: 16, fontWeight: 600, color: 'var(--forest)', margin: 0 }}>
+                Hồ sơ Dược sĩ
+              </h2>
+            </div>
 
-            <button
-              type="button"
-              className="icon-btn close"
-              style={{
-                position: 'static',
-                width: 28,
-                height: 28,
-                borderRadius: '50%',
-                background: 'var(--paper)',
-                color: 'var(--muted)',
-                cursor: 'pointer',
-                display: 'grid',
-                placeItems: 'center',
-                border: 0,
-              }}
-              onClick={onClose}
-              aria-label="Đóng"
-            >
-              <X style={{ width: 15, height: 15 }} />
-            </button>
+            <div className="ud-head-actions">
+              {isSuspended ? (
+                <>
+                  <button
+                    type="button"
+                    className="ud-head-btn warn"
+                    onClick={() => setKeepSuspendOpen(true)}
+                    title="Giữ tạm ngưng & Cập nhật lý do"
+                  >
+                    <UserX aria-hidden="true" />
+                    <span>Giữ tạm ngưng</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="ud-head-btn"
+                    onClick={() => setConfirmActivateOpen(true)}
+                    style={{ color: '#15803d', borderColor: '#bbf7d0', background: '#f0fdf4' }}
+                  >
+                    <UserCheck aria-hidden="true" />
+                    <span>Duyệt & Kích hoạt</span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  {comparisonPairs.length > 0 && (
+                    <button
+                      type="button"
+                      className="ud-head-btn"
+                      onClick={() => setConfirmActivateOpen(true)}
+                      style={{ color: '#15803d', borderColor: '#bbf7d0', background: '#f0fdf4' }}
+                    >
+                      <CheckCircle2 aria-hidden="true" />
+                      <span>Duyệt tài liệu mới</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={`ud-head-btn ${hasExpiredField ? 'danger' : 'warn'}`}
+                    onClick={() => {
+                      onClose()
+                      onAction(p, 'suspend', expiredReason)
+                    }}
+                  >
+                    <UserX aria-hidden="true" />
+                    <span>Tạm ngưng</span>
+                  </button>
+                </>
+              )}
+
+              <button
+                type="button"
+                className="ud-head-close"
+                onClick={onClose}
+                aria-label="Đóng"
+              >
+                <X style={{ width: 16, height: 16 }} />
+              </button>
+            </div>
           </div>
 
-          {/* ── 2. THANH TAB ĐIỀU HƯỚNG NẰM NGAY ĐẦU BODY ── */}
+          {/* ── 2. THANH TAB ĐIỀU HƯỚNG ── */}
           <div className="pm-modal-tabs">
             <button
               type="button"
@@ -348,7 +753,34 @@ export default function PharmacistDetailModal({
               onClick={() => setActiveTab('docs')}
             >
               <FileCheck className="icon-sm" />
-              <span>Đơn đăng ký & Tệp ảnh ({docList.length})</span>
+              <span>Đơn đăng ký & Tệp ảnh</span>
+              {comparisonPairs.length > 0 ? (
+                <span
+                  style={{
+                    marginLeft: 6,
+                    fontSize: 11,
+                    fontWeight: 600,
+                    color: '#92400e',
+                    background: '#fef3c7',
+                    border: '1px solid #fde68a',
+                    padding: '0px 6px',
+                    borderRadius: 10,
+                  }}
+                >
+                  {comparisonPairs.length}
+                </span>
+              ) : hasExpiredField ? (
+                <span
+                  style={{
+                    marginLeft: 6,
+                    width: 6,
+                    height: 6,
+                    borderRadius: '50%',
+                    background: '#dc2626',
+                    display: 'inline-block',
+                  }}
+                />
+              ) : null}
             </button>
             <button
               type="button"
@@ -357,6 +789,18 @@ export default function PharmacistDetailModal({
             >
               <Stethoscope className="icon-sm" />
               <span>Hành nghề & Chuyên môn</span>
+              {hasExpiredField && (
+                <span
+                  style={{
+                    marginLeft: 6,
+                    width: 6,
+                    height: 6,
+                    borderRadius: '50%',
+                    background: '#dc2626',
+                    display: 'inline-block',
+                  }}
+                />
+              )}
             </button>
             <button
               type="button"
@@ -368,198 +812,524 @@ export default function PharmacistDetailModal({
             </button>
           </div>
 
-          {/* ── 3. NỘI DUNG TỪNG TAB TRONG BODY (DANH SÁCH ĐƠN GIẢN, GỌN GÀNG) ── */}
+          {/* ── 3. BODY NỘI DUNG THEO TAB ── */}
           <div
             style={{
-              padding: '20px 24px',
+              padding: 24,
               overflowY: 'auto',
               flex: 1,
-              background: '#fff',
+              background: '#ffffff',
             }}
           >
-            {/* ════════ TAB 1: THÔNG TIN CHUNG (DANH SÁCH ĐƠN GIẢN) ════════ */}
+            {/* ════════ TAB 1: THÔNG TIN CHUNG (THEO DESIGN USERGENERALTAB) ════════ */}
             {activeTab === 'general' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 14, width: '100%' }}>
-                {isSuspended && (
+              <div className="ud-stack">
+                <header className="ud-hero">
+                  <HeroAvatar src={profileAvatarUrl} name={fullName} />
+                  <div className="ud-hero-text">
+                    <h3>DS. {fullName}</h3>
+                    <p>{workplace !== 'Chưa cập nhật nơi công tác' ? workplace : 'Dược sĩ chuyên môn'}</p>
+                  </div>
+                  <button type="button" className="ud-hero-copy" onClick={handleCopyLicence} title="Sao chép số CCHN">
+                    <Copy aria-hidden="true" />
+                    {copied ? 'Đã sao chép' : 'Sao chép CCHN'}
+                  </button>
+                </header>
+
+                {comparisonPairs.length > 0 && (
                   <div
                     style={{
-                      background: '#fef2f2',
-                      border: '1px solid #fecaca',
-                      borderRadius: 6,
-                      padding: '10px 14px',
+                      background: '#fffbeb',
+                      border: '1px solid #fde68a',
+                      borderRadius: 8,
+                      padding: '12px 16px',
                       display: 'flex',
                       alignItems: 'center',
-                      gap: 8,
-                      fontSize: 12.5,
-                      color: '#991b1b',
+                      justifyContent: 'space-between',
+                      gap: 12,
                     }}
                   >
-                    <ShieldAlert style={{ width: 16, height: 16, color: 'var(--red)', flexShrink: 0 }} />
-                    <span>
-                      Lý do tạm ngưng: <strong>{p.suspension_reason || 'Chưa ghi nhận lý do chi tiết từ Admin'}</strong>
-                    </span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <div
+                        style={{
+                          width: 32,
+                          height: 32,
+                          borderRadius: '50%',
+                          background: '#fef3c7',
+                          color: '#d97706',
+                          display: 'grid',
+                          placeItems: 'center',
+                          flexShrink: 0,
+                        }}
+                      >
+                        <AlertTriangle style={{ width: 17, height: 17 }} />
+                      </div>
+                      <div>
+                        <strong style={{ fontSize: 13, color: '#92400e', display: 'block' }}>
+                          Dược sĩ đã nộp {comparisonPairs.length} tài liệu cập nhật mới (Chờ phê duyệt)
+                        </strong>
+                        <span style={{ fontSize: 11.5, color: '#b45309' }}>
+                          Vui lòng đối chiếu tài liệu mới với tài liệu hiện tại trước khi kích hoạt lại.
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn secondary"
+                      style={{
+                        height: 30,
+                        fontSize: 12,
+                        whiteSpace: 'nowrap',
+                        background: '#fff',
+                        borderColor: '#fcd34d',
+                        color: '#92400e',
+                        fontWeight: 600,
+                      }}
+                      onClick={() => setActiveTab('docs')}
+                    >
+                      Xem đối chiếu ({comparisonPairs.length}) →
+                    </button>
                   </div>
                 )}
 
-                <div
-                  style={{
-                    background: '#fcfdfc',
-                    border: '1px solid var(--line)',
-                    borderRadius: 8,
-                    padding: '16px 20px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 12,
-                    fontSize: 13,
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: 10, borderBottom: '1px solid #f0f2ef' }}>
-                    <span style={{ color: 'var(--muted)' }}>Họ và tên Dược sĩ:</span>
-                    <strong style={{ fontSize: 14, color: 'var(--forest)', fontWeight: 600 }}>DS. {fullName}</strong>
-                  </div>
+                <div className="ud-general">
+                  <section className="ud-section" aria-labelledby="ud-ph-contact">
+                    <h3 id="ud-ph-contact">Thông tin liên hệ & Cơ bản</h3>
+                    <dl className="ud-list">
+                      <Row label="Họ và tên">DS. {fullName}</Row>
+                      <Row label="Số điện thoại">{phone}</Row>
+                      <Row label="Email">{email}</Row>
+                      <Row label="Nơi công tác">{workplace}</Row>
+                      <Row label="Kinh nghiệm">
+                        {expYears > 0 ? `${expYears} năm kinh nghiệm` : 'Dược sĩ mới tốt nghiệp'}
+                      </Row>
+                    </dl>
+                  </section>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: 10, borderBottom: '1px solid #f0f2ef' }}>
-                    <span style={{ color: 'var(--muted)' }}>Email tài khoản:</span>
-                    <span style={{ color: 'var(--ink)' }}>{email}</span>
-                  </div>
-
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: 10, borderBottom: '1px solid #f0f2ef' }}>
-                    <span style={{ color: 'var(--muted)' }}>Số điện thoại:</span>
-                    <span style={{ color: 'var(--ink)' }}>{phone}</span>
-                  </div>
-
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: 10, borderBottom: '1px solid #f0f2ef' }}>
-                    <span style={{ color: 'var(--muted)' }}>Trạng thái tài khoản:</span>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                      {isSuspended ? (
-                        <span className="status danger">
-                          <i aria-hidden="true" /> Tạm ngưng
+                  <section className="ud-section" aria-labelledby="ud-ph-account">
+                    <h3 id="ud-ph-account">Tài khoản & Pháp lý</h3>
+                    <dl className="ud-list">
+                      <Row label="Trạng thái">
+                        <span className={`ud-state ${isSuspended ? 'danger' : 'ok'}`}>
+                          {isSuspended ? 'Tạm ngưng' : 'Đang hoạt động'}
                         </span>
-                      ) : (
-                        <span className="status positive">
-                          <i aria-hidden="true" /> Đang hoạt động
+                      </Row>
+                      <Row label="Trực tuyến tư vấn">
+                        <span className={`ud-state ${isOnDuty ? 'ok' : 'warn'}`}>
+                          {isOnDuty ? 'Đang trực tuyến' : 'Ngoại tuyến'}
                         </span>
-                      )}
-
-                      {/* Nút đổi trạng thái trực tiếp */}
-                      {isSuspended ? (
-                        <button
-                          type="button"
-                          className="link green"
-                          style={{ fontSize: 12, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                          onClick={() => {
-                            onClose()
-                            onAction(p, 'activate')
-                          }}
-                        >
-                          <UserCheck style={{ width: 13, height: 13 }} /> Kích hoạt lại
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="link red"
-                          style={{ fontSize: 12, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                          onClick={() => {
-                            onClose()
-                            onAction(p, 'suspend')
-                          }}
-                        >
-                          <UserX style={{ width: 13, height: 13 }} /> Tạm ngưng
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: 10, borderBottom: '1px solid #f0f2ef' }}>
-                    <span style={{ color: 'var(--muted)' }}>Trực tuyến tư vấn:</span>
-                    {isOnDuty ? (
-                      <span className="status positive">
-                        <i aria-hidden="true" /> Đang trực
-                      </span>
-                    ) : (
-                      <span className="status" style={{ color: 'var(--muted)' }}>
-                        <i aria-hidden="true" style={{ background: '#94a3b8' }} /> Ngoại tuyến
-                      </span>
-                    )}
-                  </div>
-
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: 10, borderBottom: '1px solid #f0f2ef' }}>
-                    <span style={{ color: 'var(--muted)' }}>Thời gian tham gia:</span>
-                    <span style={{ color: 'var(--ink)' }}>{formatDate(createdAt)}</span>
-                  </div>
-
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ color: 'var(--muted)' }}>Mã định danh (ID):</span>
-                    <code style={{ fontSize: 11.5, background: 'var(--paper)', padding: '2px 6px', borderRadius: 4, color: '#475569' }}>
-                      {p.user_id || p.id}
-                    </code>
-                  </div>
+                      </Row>
+                      <Row label="Số CCHN" isMono>
+                        {licenceNumber}
+                      </Row>
+                      <Row label="Hiệu lực CCHN">
+                        <span className={`ud-state ${isLicenceExpired ? 'danger' : 'ok'}`}>
+                          {isLicenceExpired
+                            ? 'Đã hết hạn'
+                            : (licenceExpiresOn ? formatDateOnly(licenceExpiresOn) : 'Vô thời hạn')}
+                        </span>
+                      </Row>
+                      <Row label="Ngày tham gia">{formatDateTime(createdAt)}</Row>
+                      <Row label="Cập nhật lần cuối">{formatDateTime(p.updated_at || createdAt)}</Row>
+                    </dl>
+                  </section>
                 </div>
               </div>
             )}
 
             {/* ════════ TAB 2: ĐƠN ĐĂNG KÝ & TỆP ẢNH TÀI LIỆU ════════ */}
             {activeTab === 'docs' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                {/* Application status strip */}
-                <div
-                  style={{
-                    background: '#f8faf8',
-                    border: '1px solid #dce6dc',
-                    borderRadius: 8,
-                    padding: '12px 16px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    flexWrap: 'wrap',
-                    gap: 10,
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <div
-                      style={{
-                        width: 32,
-                        height: 32,
-                        borderRadius: 6,
-                        background: '#eef7ee',
-                        color: 'var(--forest)',
-                        display: 'grid',
-                        placeItems: 'center',
-                      }}
-                    >
-                      <CheckCircle2 style={{ width: 16, height: 16 }} />
-                    </div>
-                    <div>
-                      <strong style={{ fontSize: 13, color: 'var(--forest)', display: 'block' }}>
-                        Hồ sơ đơn đăng ký Dược sĩ
-                      </strong>
-                      <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                        Mã đơn:{' '}
-                        <code style={{ background: '#fff', padding: '1px 5px', borderRadius: 4, border: '1px solid #e2e8e0' }}>
-                          {app.id || p.application_id || 'Mặc định'}
-                        </code>{' '}
-                        · Ngày nộp: {formatDate(appCreatedAt)}
-                      </span>
-                    </div>
-                  </div>
-
-                  <span
+              <div className="ud-stack">
+                {/* ── Lý do tạm ngưng hiện tại (Hiển thị ngay trên khung đối chiếu) ── */}
+                {isSuspended && (
+                  <div
                     style={{
-                      fontSize: 11.5,
-                      fontWeight: 600,
-                      color: '#2e5b30',
-                      background: '#eef7ee',
-                      padding: '3px 9px',
-                      borderRadius: 6,
-                      border: '1px solid #c2e2c2',
+                      background: '#fff',
+                      border: '1px solid #fecaca',
+                      borderLeft: '4px solid #dc2626',
+                      borderRadius: 8,
+                      padding: '12px 16px',
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: 12,
                     }}
                   >
-                    ĐÃ PHÊ DUYỆT
-                  </span>
-                </div>
+                    <AlertCircle style={{ width: 18, height: 18, color: '#dc2626', flexShrink: 0, marginTop: 1 }} />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: 13, fontWeight: 600, color: '#991b1b', marginBottom: 2 }}>
+                        Tài khoản đang tạm ngưng hoạt động
+                      </div>
+                      <div style={{ fontSize: 12.5, color: '#475569', lineHeight: 1.5 }}>
+                        <strong style={{ color: '#1e293b' }}>Lý do tạm ngưng:</strong>{' '}
+                        {p.suspension_reason || p.suspended_reason || p.reason || expiredReason || 'Chứng chỉ hành nghề hết hiệu lực. Cần duyệt tài liệu cập nhật mới để kích hoạt lại.'}
+                      </div>
+                    </div>
+                  </div>
+                )}
 
-                {/* Direct Image Grid Gallery */}
-                <div>
+                {/* ── Khối Đối chiếu Tài liệu Cập nhật (Trọng tâm) ── */}
+                {comparisonPairs.length > 0 && (
+                  <section className="ud-section">
+                    <h3 style={{ margin: '0 0 12px' }}>
+                      Đối chiếu tài liệu cập nhật
+                    </h3>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                      {comparisonPairs.map((pair, idx) => {
+                        const isOldExpired =
+                          isExpired(pair.oldDoc?.expires_on) ||
+                          (pair.kind === 'CCHN' && (isLicenceExpired || hasExpiredField))
+
+                        const oldRef = pair.oldDoc?.reference || licenceNumber || '—'
+                        const rawNewRef =
+                          pair.newDoc?.reference ||
+                          pair.newDoc?.licence_number ||
+                          pair.newDoc?.license_number ||
+                          pair.newDoc?.certificate_number ||
+                          pair.newDoc?.certificateNumber ||
+                          pair.newDoc?.credential_number ||
+                          pair.newDoc?.cchn ||
+                          pair.newDoc?.code ||
+                          pair.newDoc?.number
+                        const newRef = rawNewRef || (pair.kind === 'CCHN' ? (oldRef !== '—' ? oldRef : licenceNumber) : '—')
+                        const isRefDiff = Boolean(rawNewRef && rawNewRef !== oldRef && oldRef !== '—')
+
+                        const oldIssuer = pair.oldDoc?.issuer || licenceIssuer || '—'
+                        const rawNewIssuer =
+                          pair.newDoc?.issuer ||
+                          pair.newDoc?.licence_issuer ||
+                          pair.newDoc?.issued_by ||
+                          pair.newDoc?.issue_place ||
+                          pair.newDoc?.place_of_issue ||
+                          pair.newDoc?.authority
+                        const newIssuer = rawNewIssuer || (pair.kind === 'CCHN' ? (oldIssuer !== '—' ? oldIssuer : licenceIssuer) : '—')
+                        const isIssuerDiff = Boolean(rawNewIssuer && rawNewIssuer !== oldIssuer && oldIssuer !== '—')
+
+                        const oldIssueDate =
+                          formatDateOnly(pair.oldDoc?.issued_on || pair.oldDoc?.issued_at || pair.oldDoc?.issue_date) ||
+                          pair.oldDoc?.licence_year ||
+                          (licenceYear !== '—' ? licenceYear : null) ||
+                          '—'
+                        const rawNewIssueDate =
+                          formatDateOnly(
+                            pair.newDoc?.issued_on ||
+                            pair.newDoc?.issued_at ||
+                            pair.newDoc?.issue_date ||
+                            pair.newDoc?.grant_date ||
+                            pair.newDoc?.date_of_issue
+                          ) ||
+                          pair.newDoc?.licence_year ||
+                          pair.newDoc?.year
+                        const newIssueDate = rawNewIssueDate || (pair.kind === 'CCHN' && oldIssueDate !== '—' ? oldIssueDate : '—')
+                        const isIssueDateDiff = Boolean(rawNewIssueDate && rawNewIssueDate !== oldIssueDate && oldIssueDate !== '—')
+
+                        const oldExpiry =
+                          formatDateOnly(pair.oldDoc?.expires_on || licenceExpiresOn) || 'Không thời hạn'
+                        const rawNewExpiry =
+                          pair.newDoc?.expires_on ||
+                          pair.newDoc?.expiry_date ||
+                          pair.newDoc?.expire_at ||
+                          pair.newDoc?.licence_expires_on
+                        const newExpiry = formatDateOnly(rawNewExpiry) || 'Không thời hạn'
+                        const isExpiryDiff = newExpiry !== 'Không thời hạn' && newExpiry !== oldExpiry
+
+                        return (
+                          <div
+                            key={pair.id || idx}
+                            style={{
+                              border: '1px solid #e2e8f0',
+                              borderRadius: 10,
+                              overflow: 'hidden',
+                              background: '#fff',
+                            }}
+                          >
+                            {/* Card Sub-header: Chỉ giữ 1 lần tên tài liệu, không lặp nhãn CCHN */}
+                            <div
+                              style={{
+                                background: '#f8fafc',
+                                padding: '10px 16px',
+                                borderBottom: '1px solid #e2e8f0',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                              }}
+                            >
+                              <strong style={{ fontSize: 13, color: '#1e293b' }}>
+                                {pair.title || 'Chứng chỉ hành nghề (CCHN)'}
+                              </strong>
+                              {pair.newDoc?.created_at && (
+                                <span style={{ fontSize: 11.5, color: '#64748b' }}>
+                                  Gửi ngày: {formatDate(pair.newDoc.created_at)}
+                                </span>
+                              )}
+                            </div>
+
+                            {/* 2 Cột so sánh */}
+                            <div
+                              style={{
+                                display: 'grid',
+                                gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+                                gap: 16,
+                                padding: 16,
+                                background: '#fff',
+                              }}
+                            >
+                              {/* CỘT 1: BẢN HIỆN TẠI */}
+                              <div
+                                style={{
+                                  background: '#fafafa',
+                                  border: '1px solid #e2e8f0',
+                                  borderRadius: 8,
+                                  padding: 14,
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  gap: 12,
+                                }}
+                              >
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                                  <span style={{ fontSize: 12, fontWeight: 700, color: '#475569' }}>
+                                    Bản hiện tại
+                                  </span>
+                                  {isOldExpired ? (
+                                    <span
+                                      style={{
+                                        fontSize: 11,
+                                        fontWeight: 600,
+                                        color: '#dc2626',
+                                        background: '#fee2e2',
+                                        border: '1px solid #fecaca',
+                                        padding: '2px 8px',
+                                        borderRadius: 4,
+                                      }}
+                                    >
+                                      Hết hạn: {formatDateOnly(pair.oldDoc?.expires_on || licenceExpiresOn) || 'Đã hết hạn'}
+                                    </span>
+                                  ) : (
+                                    <span
+                                      style={{
+                                        fontSize: 11,
+                                        fontWeight: 500,
+                                        color: '#475569',
+                                        background: '#f1f5f9',
+                                        padding: '2px 8px',
+                                        borderRadius: 4,
+                                      }}
+                                    >
+                                      Đang lưu hành
+                                    </span>
+                                  )}
+                                </div>
+
+                                {/* Ảnh bản cũ - Nền trung tính, to rõ, object-contain, bấm để phóng to */}
+                                {pair.oldDoc?.url ? (
+                                  <div
+                                    style={{
+                                      height: 240,
+                                      borderRadius: 6,
+                                      border: '1px solid #e2e8f0',
+                                      background: '#f8fafc',
+                                      position: 'relative',
+                                      cursor: 'pointer',
+                                      overflow: 'hidden',
+                                      display: 'grid',
+                                      placeItems: 'center',
+                                    }}
+                                    onClick={() => setZoomImage({ url: pair.oldDoc.url, title: `${pair.title} (Bản hiện tại)` })}
+                                    title="Bấm để phóng to xem ảnh"
+                                  >
+                                    <img
+                                      src={pair.oldDoc.url}
+                                      alt="Bản hiện tại"
+                                      style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                                    />
+                                  </div>
+                                ) : (
+                                  <div
+                                    style={{
+                                      height: 240,
+                                      borderRadius: 6,
+                                      border: '1px dashed #cbd5e1',
+                                      background: '#f8fafc',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      color: '#94a3b8',
+                                      fontSize: 12,
+                                      textAlign: 'center',
+                                      padding: 12,
+                                    }}
+                                  >
+                                    {pair.oldDoc ? 'Không tìm thấy tệp ảnh bản cũ' : 'Không có tài liệu cũ đối chiếu'}
+                                  </div>
+                                )}
+
+                                {/* Chi tiết bản cũ: Cùng 4 dòng đồng bộ */}
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12 }}>
+                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 6px' }}>
+                                    <span style={{ color: '#64748b' }}>Số hiệu:</span>
+                                    <strong style={{ color: '#1e293b' }}>{oldRef}</strong>
+                                  </div>
+                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 6px' }}>
+                                    <span style={{ color: '#64748b' }}>Nơi cấp:</span>
+                                    <span style={{ color: '#334155' }}>{oldIssuer}</span>
+                                  </div>
+                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 6px' }}>
+                                    <span style={{ color: '#64748b' }}>Ngày cấp:</span>
+                                    <span style={{ color: '#334155' }}>{oldIssueDate}</span>
+                                  </div>
+                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 6px' }}>
+                                    <span style={{ color: '#64748b' }}>Hạn dùng:</span>
+                                    <strong style={{ color: isOldExpired ? '#dc2626' : '#1e293b' }}>{oldExpiry}</strong>
+                                  </div>
+                                </div>
+                              </div>
+
+                              {/* CỘT 2: BẢN MỚI ĐỀ XUẤT (Trung tính, không tô xanh lá khi chưa verify) */}
+                              <div
+                                style={{
+                                  background: '#fafafa',
+                                  border: '1px solid #e2e8f0',
+                                  borderRadius: 8,
+                                  padding: 14,
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  gap: 12,
+                                }}
+                              >
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                                  <span style={{ fontSize: 12, fontWeight: 700, color: '#475569' }}>
+                                    Bản mới đề xuất
+                                  </span>
+                                  <span
+                                    style={{
+                                      fontSize: 11,
+                                      fontWeight: 600,
+                                      color: '#92400e',
+                                      background: '#fef3c7',
+                                      padding: '2px 8px',
+                                      borderRadius: 4,
+                                      border: '1px solid #fde68a',
+                                    }}
+                                  >
+                                    Chờ duyệt
+                                  </span>
+                                </div>
+
+                                {/* Ảnh bản mới - Nền trung tính, to rõ, object-contain, bấm để phóng to */}
+                                {pair.newDoc?.url ? (
+                                  <div
+                                    style={{
+                                      height: 240,
+                                      borderRadius: 6,
+                                      border: '1px solid #e2e8f0',
+                                      background: '#f8fafc',
+                                      position: 'relative',
+                                      cursor: 'pointer',
+                                      overflow: 'hidden',
+                                      display: 'grid',
+                                      placeItems: 'center',
+                                    }}
+                                    onClick={() => setZoomImage({ url: pair.newDoc.url, title: `${pair.title} (Bản mới đề xuất)` })}
+                                    title="Bấm để phóng to xem ảnh"
+                                  >
+                                    <img
+                                      src={pair.newDoc.url}
+                                      alt="Bản mới đề xuất"
+                                      style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                                    />
+                                  </div>
+                                ) : (
+                                  <div
+                                    style={{
+                                      height: 240,
+                                      borderRadius: 6,
+                                      border: '1px dashed #cbd5e1',
+                                      background: '#f8fafc',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      color: '#64748b',
+                                      fontSize: 12,
+                                    }}
+                                  >
+                                    Đang tải tệp ảnh bản mới...
+                                  </div>
+                                )}
+
+                                {/* Chi tiết bản mới: Cùng 4 dòng đồng bộ, tô nhẹ dòng có sự thay đổi */}
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12 }}>
+                                  <div
+                                    style={{
+                                      display: 'flex',
+                                      justifyContent: 'space-between',
+                                      alignItems: 'center',
+                                      padding: '4px 6px',
+                                      borderRadius: 4,
+                                      background: isRefDiff ? '#fefce8' : 'transparent',
+                                      border: isRefDiff ? '1px dashed #fde047' : '1px solid transparent',
+                                    }}
+                                  >
+                                    <span style={{ color: '#64748b' }}>Số hiệu:</span>
+                                    <strong style={{ color: isRefDiff ? '#854d0e' : '#1e293b' }}>{newRef}</strong>
+                                  </div>
+                                  <div
+                                    style={{
+                                      display: 'flex',
+                                      justifyContent: 'space-between',
+                                      alignItems: 'center',
+                                      padding: '4px 6px',
+                                      borderRadius: 4,
+                                      background: isIssuerDiff ? '#fefce8' : 'transparent',
+                                      border: isIssuerDiff ? '1px dashed #fde047' : '1px solid transparent',
+                                    }}
+                                  >
+                                    <span style={{ color: '#64748b' }}>Nơi cấp:</span>
+                                    <span style={{ color: isIssuerDiff ? '#854d0e' : '#334155', fontWeight: isIssuerDiff ? 600 : 400 }}>
+                                      {newIssuer}
+                                    </span>
+                                  </div>
+                                  <div
+                                    style={{
+                                      display: 'flex',
+                                      justifyContent: 'space-between',
+                                      alignItems: 'center',
+                                      padding: '4px 6px',
+                                      borderRadius: 4,
+                                      background: isIssueDateDiff ? '#fefce8' : 'transparent',
+                                      border: isIssueDateDiff ? '1px dashed #fde047' : '1px solid transparent',
+                                    }}
+                                  >
+                                    <span style={{ color: '#64748b' }}>Ngày cấp:</span>
+                                    <span style={{ color: isIssueDateDiff ? '#854d0e' : '#334155', fontWeight: isIssueDateDiff ? 600 : 400 }}>
+                                      {newIssueDate}
+                                    </span>
+                                  </div>
+                                  <div
+                                    style={{
+                                      display: 'flex',
+                                      justifyContent: 'space-between',
+                                      alignItems: 'center',
+                                      padding: '4px 6px',
+                                      borderRadius: 4,
+                                      background: isExpiryDiff ? '#fefce8' : 'transparent',
+                                      border: isExpiryDiff ? '1px dashed #fde047' : '1px solid transparent',
+                                    }}
+                                  >
+                                    <span style={{ color: '#64748b' }}>Hạn dùng:</span>
+                                    <strong style={{ color: isExpiryDiff ? '#854d0e' : '#1e293b' }}>{newExpiry}</strong>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </section>
+                )}
+
+                {/* ── Lưới Tài liệu đính kèm còn lại (Thu gọn, trung tính, không lặp tài liệu đối chiếu) ── */}
+                <section className="ud-section">
                   <div
                     style={{
                       display: 'flex',
@@ -568,13 +1338,13 @@ export default function PharmacistDetailModal({
                       marginBottom: 12,
                     }}
                   >
-                    <h3 style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--forest)', margin: 0 }}>
-                      Tài liệu đính kèm ({docList.length})
+                    <h3 style={{ margin: 0 }}>
+                      Tài liệu đính kèm
                     </h3>
                     {docLoading && (
                       <span style={{ fontSize: 12, color: 'var(--muted)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                         <RefreshCcw className="icon-sm" style={{ animation: 'spin 1s linear infinite' }} />
-                        Đang lấy ảnh từ kho lưu trữ...
+                        Đang lấy ảnh...
                       </span>
                     )}
                   </div>
@@ -582,84 +1352,90 @@ export default function PharmacistDetailModal({
                   {docList.length === 0 ? (
                     <div
                       style={{
-                        padding: '36px 20px',
-                        background: 'var(--paper)',
+                        padding: '28px 20px',
+                        background: '#f8fafc',
                         borderRadius: 8,
+                        border: '1px dashed #e2e8f0',
                         textAlign: 'center',
                         color: 'var(--muted)',
                       }}
                     >
-                      <FileText style={{ width: 36, height: 36, margin: '0 auto 8px', opacity: 0.4 }} />
-                      <p style={{ margin: 0, fontSize: 13 }}>
-                        Dược sĩ chưa có tệp ảnh tài liệu nào được đính kèm trong hệ thống.
+                      <FileText style={{ width: 32, height: 32, margin: '0 auto 6px', opacity: 0.4 }} />
+                      <p style={{ margin: 0, fontSize: 12.5 }}>
+                        Không có tài liệu đính kèm bổ sung nào khác.
                       </p>
                     </div>
                   ) : (
                     <div
                       style={{
                         display: 'grid',
-                        gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
-                        gap: 16,
+                        gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))',
+                        gap: 12,
                       }}
                     >
                       {docList.map((doc) => (
                         <div
-                          key={doc.id}
+                          key={doc.id || doc.kind}
                           style={{
-                            border: '1px solid var(--line)',
+                            border: '1px solid #e2e8f0',
                             borderRadius: 8,
                             background: '#fff',
                             overflow: 'hidden',
                             display: 'flex',
                             flexDirection: 'column',
-                            boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
-                            transition: 'all 0.15s ease',
+                            boxShadow: '0 1px 2px rgba(0, 0, 0, 0.03)',
                           }}
                         >
-                          {/* Card Header */}
+                          {/* Card Header: Tên tài liệu bên trái, icon mở tab mới bên phải */}
                           <div
                             style={{
-                              padding: '9px 12px',
-                              borderBottom: '1px solid var(--line)',
-                              background: '#fff',
+                              padding: '8px 12px',
+                              borderBottom: '1px solid #f1f5f9',
+                              background: '#fafafa',
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'space-between',
+                              gap: 6,
                             }}
                           >
                             <span
                               style={{
                                 fontSize: 12,
                                 fontWeight: 600,
-                                color: 'var(--ink)',
+                                color: '#1e293b',
                                 whiteSpace: 'nowrap',
                                 overflow: 'hidden',
                                 textOverflow: 'ellipsis',
-                                maxWidth: '72%',
                               }}
                               title={doc.title}
                             >
                               {doc.title}
                             </span>
-                            <span
-                              style={{
-                                fontSize: 10.5,
-                                padding: '1px 6px',
-                                borderRadius: 4,
-                                background: '#f0f4f0',
-                                color: doc.tagColor || 'var(--forest)',
-                                fontWeight: 600,
-                              }}
-                            >
-                              {doc.tag}
-                            </span>
+                            {doc.url && (
+                              <a
+                                href={doc.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                style={{
+                                  color: '#64748b',
+                                  display: 'grid',
+                                  placeItems: 'center',
+                                  padding: 2,
+                                  borderRadius: 4,
+                                }}
+                                title="Mở trong tab mới"
+                                aria-label="Mở trong tab mới"
+                              >
+                                <ExternalLink style={{ width: 13, height: 13 }} />
+                              </a>
+                            )}
                           </div>
 
-                          {/* Image Display */}
+                          {/* Image Display: Nền xám nhạt trung tính, bấm vào để mở lightbox */}
                           <div
                             style={{
-                              height: 175,
-                              background: '#141a15',
+                              height: 140,
+                              background: '#f8fafc',
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'center',
@@ -671,306 +1447,380 @@ export default function PharmacistDetailModal({
                             title={doc.url ? 'Bấm để phóng to xem ảnh' : ''}
                           >
                             {doc.url ? (
-                              <>
-                                <img
-                                  src={doc.url}
-                                  alt={doc.title}
-                                  loading="lazy"
-                                  style={{
-                                    width: '100%',
-                                    height: '100%',
-                                    objectFit: 'contain',
-                                  }}
-                                />
-                                <div
-                                  style={{
-                                    position: 'absolute',
-                                    inset: 0,
-                                    background: 'rgba(0,0,0,0.3)',
-                                    opacity: 0,
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    gap: 6,
-                                    color: '#fff',
-                                    fontSize: 12,
-                                    transition: 'opacity 0.15s ease',
-                                  }}
-                                  onMouseEnter={(e) => (e.currentTarget.style.opacity = '1')}
-                                  onMouseLeave={(e) => (e.currentTarget.style.opacity = '0')}
-                                >
-                                  <Maximize2 style={{ width: 16, height: 16 }} />
-                                  <span>Phóng to</span>
-                                </div>
-                              </>
+                              <img
+                                src={doc.url}
+                                alt={doc.title}
+                                loading="lazy"
+                                style={{
+                                  width: '100%',
+                                  height: '100%',
+                                  objectFit: 'contain',
+                                }}
+                              />
                             ) : (
-                              <div style={{ padding: 16, textAlign: 'center', color: '#94a3b8', fontSize: 11.5 }}>
-                                <FileText style={{ width: 28, height: 28, margin: '0 auto 6px', opacity: 0.6 }} />
+                              <div style={{ padding: 12, textAlign: 'center', color: '#94a3b8', fontSize: 11.5 }}>
+                                <FileText style={{ width: 24, height: 24, margin: '0 auto 4px', opacity: 0.5 }} />
                                 <span>{doc.error || 'Đang tải tệp...'}</span>
                               </div>
-                            )}
-                          </div>
-
-                          {/* Card Footer */}
-                          <div
-                            style={{
-                              padding: '8px 12px',
-                              background: '#fff',
-                              borderTop: '1px solid var(--line)',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              fontSize: 11.5,
-                            }}
-                          >
-                            {doc.url ? (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => setZoomImage(doc)}
-                                  style={{
-                                    border: 0,
-                                    background: 'transparent',
-                                    color: 'var(--forest)',
-                                    cursor: 'pointer',
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: 4,
-                                    padding: 0,
-                                    fontWeight: 500,
-                                  }}
-                                >
-                                  <Eye style={{ width: 13, height: 13 }} /> Xem ảnh
-                                </button>
-                                <a
-                                  href={doc.url}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  style={{
-                                    color: 'var(--muted)',
-                                    textDecoration: 'none',
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: 4,
-                                  }}
-                                >
-                                  <ExternalLink style={{ width: 12, height: 12 }} /> Mở tab mới
-                                </a>
-                              </>
-                            ) : (
-                              <span style={{ color: 'var(--muted)' }}>Không khả dụng</span>
                             )}
                           </div>
                         </div>
                       ))}
                     </div>
                   )}
-                </div>
+                </section>
               </div>
             )}
 
-            {/* ════════ TAB 3: HÀNH NGHỀ & CHUYÊN MÔN ════════ */}
+            {/* ════════ TAB 3: HÀNH NGHỀ & CHUYÊN MÔN (THEO DESIGN USERDETAILMODAL) ════════ */}
             {activeTab === 'profile' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 16, width: '100%' }}>
-                {/* CCHN Highlight */}
-                <div
-                  style={{
-                    background: '#f8faf8',
-                    border: '1px solid #c9dec8',
-                    padding: '14px 18px',
-                    borderRadius: 8,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                  }}
-                >
-                  <div>
-                    <span style={{ fontSize: 11, color: 'var(--muted)', textTransform: 'uppercase', display: 'block' }}>
-                      Số Chứng chỉ hành nghề (CCHN)
-                    </span>
-                    <strong style={{ fontSize: 16, color: 'var(--forest)', fontFamily: 'monospace', marginTop: 2, display: 'block' }}>
-                      {licenceNumber}
-                    </strong>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleCopyLicence}
-                    style={{
-                      border: '1px solid #c9dec8',
-                      background: '#fff',
-                      color: 'var(--forest)',
-                      cursor: 'pointer',
-                      fontSize: 12,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 5,
-                      padding: '6px 12px',
-                      borderRadius: 6,
-                    }}
-                    title="Sao chép số CCHN"
-                  >
-                    <Copy style={{ width: 13, height: 13 }} />
-                    {copied ? 'Đã sao chép' : 'Sao chép'}
-                  </button>
-                </div>
-
-                {/* Profile Details List */}
-                <div
-                  style={{
-                    background: '#fff',
-                    border: '1px solid var(--line)',
-                    borderRadius: 8,
-                    padding: '16px 20px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 12,
-                    fontSize: 13,
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', paddingBottom: 10, borderBottom: '1px solid #f0f2ef' }}>
-                    <span style={{ color: 'var(--muted)' }}>Cơ quan cấp CCHN:</span>
-                    <strong style={{ color: 'var(--ink)', fontWeight: 500 }}>{licenceIssuer}</strong>
-                  </div>
-                  {licenceYear !== '—' && (
-                    <div style={{ display: 'flex', justifyContent: 'space-between', paddingBottom: 10, borderBottom: '1px solid #f0f2ef' }}>
-                      <span style={{ color: 'var(--muted)' }}>Năm cấp:</span>
-                      <strong style={{ color: 'var(--ink)', fontWeight: 500 }}>{licenceYear}</strong>
-                    </div>
-                  )}
-                  <div style={{ display: 'flex', justifyContent: 'space-between', paddingBottom: 10, borderBottom: '1px solid #f0f2ef' }}>
-                    <span style={{ color: 'var(--muted)' }}>Nơi công tác / Đơn vị:</span>
-                    <strong style={{ color: 'var(--ink)', fontWeight: 500, textAlign: 'right', maxWidth: '65%' }}>
-                      {workplace}
-                    </strong>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', paddingBottom: 10, borderBottom: '1px solid #f0f2ef' }}>
-                    <span style={{ color: 'var(--muted)' }}>Kinh nghiệm hành nghề:</span>
-                    <strong style={{ color: 'var(--ink)', fontWeight: 500 }}>
-                      {expYears > 0 ? `${expYears} năm kinh nghiệm` : 'Dược sĩ mới tốt nghiệp'}
-                    </strong>
-                  </div>
-                  <div>
-                    <span style={{ color: 'var(--muted)', display: 'block', marginBottom: 6 }}>Danh mục chuyên môn:</span>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                      {specialties.length > 0 ? (
-                        specialties.map((s, i) => (
-                          <span
-                            key={i}
-                            style={{
-                              fontSize: 12,
-                              padding: '4px 10px',
-                              background: '#f2f6f2',
-                              border: '1px solid #d4e2d3',
-                              color: 'var(--forest)',
-                              borderRadius: 6,
-                            }}
-                          >
-                            {s}
-                          </span>
-                        ))
-                      ) : (
-                        <span style={{ color: 'var(--muted)', fontSize: 12.5 }}>Chưa cập nhật chuyên môn</span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* ════════ TAB 4: TÀI KHOẢN THỤ HƯỞNG ════════ */}
-            {activeTab === 'bank' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 16, width: '100%' }}>
-                {/* Bank Account Card */}
-                <div
-                  style={{
-                    background: '#fff',
-                    border: '1px solid #d9e3d8',
-                    borderRadius: 10,
-                    padding: '20px',
-                    boxShadow: '0 2px 6px rgba(0,0,0,0.03)',
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <CreditCard style={{ width: 18, height: 18, color: 'var(--forest)' }} />
-                      <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--forest)' }}>
-                        {bankName}
-                      </span>
-                    </div>
-                    <span
-                      style={{
-                        fontSize: 10.5,
-                        textTransform: 'uppercase',
-                        padding: '2px 8px',
-                        background: '#eef7ee',
-                        color: '#2e5b30',
-                        borderRadius: 4,
-                        fontWeight: 600,
-                      }}
-                    >
-                      Tài khoản chính
-                    </span>
-                  </div>
-
+              <div className="ud-stack">
+                {hasExpiredField && (
                   <div
                     style={{
-                      fontSize: 18,
-                      fontWeight: 600,
-                      fontFamily: 'monospace',
-                      letterSpacing: '0.05em',
-                      color: 'var(--forest)',
-                      padding: '12px 0',
+                      background: '#fff1f2',
+                      border: '1px solid #fecaca',
+                      borderRadius: 8,
+                      padding: '12px 16px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 10,
                     }}
                   >
-                    {accountNumber}
+                    <AlertTriangle style={{ width: 18, height: 18, color: '#dc2626', flexShrink: 0 }} />
+                    <span style={{ fontSize: 13, color: '#991b1b', fontWeight: 500 }}>
+                      {expiredReason}
+                    </span>
                   </div>
+                )}
 
-                  <div style={{ fontSize: 13, color: 'var(--muted)', borderTop: '1px solid #f0f2ef', paddingTop: 10 }}>
-                    Chủ tài khoản: <strong style={{ color: 'var(--ink)' }}>{accountHolder}</strong>
-                  </div>
+                <div className="ud-general">
+                  <section className="ud-section" aria-labelledby="ud-ph-cchn">
+                    <h3 id="ud-ph-cchn">Chứng chỉ hành nghề (CCHN)</h3>
+                    <dl className="ud-list">
+                      <Row label="Số CCHN" isMono>{licenceNumber}</Row>
+                      <Row label="Cơ quan cấp">{licenceIssuer}</Row>
+                      {licenceYear !== '—' && (
+                        <Row label="Năm cấp">{licenceYear}</Row>
+                      )}
+                      <Row label="Ngày hết hạn CCHN">
+                        <span className={`ud-state ${isLicenceExpired ? 'danger' : 'ok'}`}>
+                          {licenceExpiresOn ? formatDateOnly(licenceExpiresOn) : 'Không thời hạn'}
+                        </span>
+                      </Row>
+                      {expiresOn && (
+                        <Row label="Ngày hết hiệu lực">
+                          <span className={`ud-state ${isExpiresOnExpired ? 'danger' : 'ok'}`}>
+                            {formatDateOnly(expiresOn)}
+                          </span>
+                        </Row>
+                      )}
+                      <Row label="Trạng thái pháp lý">
+                        <span className={`ud-state ${hasExpiredField ? 'danger' : 'ok'}`}>
+                          {hasExpiredField ? 'Chứng chỉ hết hạn' : 'Đủ điều kiện hành nghề'}
+                        </span>
+                      </Row>
+                    </dl>
+                  </section>
+
+                  <section className="ud-section" aria-labelledby="ud-ph-spec">
+                    <h3 id="ud-ph-spec">Chuyên môn & Thực hành</h3>
+                    <dl className="ud-list">
+                      <Row label="Nơi công tác">{workplace}</Row>
+                      <Row label="Thâm niên">
+                        {expYears > 0 ? `${expYears} năm kinh nghiệm` : 'Dược sĩ mới tốt nghiệp'}
+                      </Row>
+                      <Row label="Danh mục chuyên môn">
+                        {specialties.length > 0 ? (
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                            {specialties.map((s, i) => (
+                              <span
+                                key={i}
+                                style={{
+                                  fontSize: 12,
+                                  padding: '2px 8px',
+                                  background: '#f2f6f2',
+                                  border: '1px solid #d4e2d3',
+                                  color: 'var(--forest)',
+                                  borderRadius: 4,
+                                  fontWeight: 500,
+                                }}
+                              >
+                                {s}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          'Chưa cập nhật chuyên môn'
+                        )}
+                      </Row>
+                      <Row label="Trực tuyến tư vấn">
+                        <span className={`ud-state ${isOnDuty ? 'ok' : 'warn'}`}>
+                          {isOnDuty ? 'Sẵn sàng nhận ca tư vấn' : 'Tạm nghỉ tư vấn'}
+                        </span>
+                      </Row>
+                    </dl>
+                  </section>
+                </div>
+              </div>
+            )}
+
+            {/* ════════ TAB 4: TÀI KHOẢN THỤ HƯỞNG (THEO DESIGN USERDETAILMODAL) ════════ */}
+            {activeTab === 'bank' && (
+              <div className="ud-stack">
+                <div className="ud-general">
+                  <section className="ud-section" aria-labelledby="ud-ph-bank">
+                    <h3 id="ud-ph-bank">Thông tin tài khoản ngân hàng</h3>
+                    <dl className="ud-list">
+                      <Row label="Ngân hàng thụ hưởng">{bankName}</Row>
+                      <Row label="Số tài khoản" isMono>
+                        <span style={{ color: 'var(--forest)', fontWeight: 600, fontSize: 14 }}>
+                          {accountNumber}
+                        </span>
+                      </Row>
+                      <Row label="Tên chủ tài khoản">{accountHolder}</Row>
+                      <Row label="Loại tài khoản">Tài khoản nhận thù lao tư vấn chính thức</Row>
+                      <Row label="Trạng thái xác thực">
+                        <span className="ud-state ok">Đã xác thực</span>
+                      </Row>
+                    </dl>
+                  </section>
+
+                  <section className="ud-section" aria-labelledby="ud-ph-policy">
+                    <h3 id="ud-ph-policy">Chính sách & Đối soát thù lao</h3>
+                    <dl className="ud-list">
+                      <Row label="Chu kỳ đối soát">Định kỳ hàng tuần (Thứ Hai)</Row>
+                      <Row label="Phương thức chi trả">Chuyển khoản trực tiếp Napas 24/7</Row>
+                      <Row label="Khấu trừ thuế TNCN">Biểu mẫu theo quy định Bộ Tài Chính</Row>
+                      <Row label="Bộ phận kế toán">finance@drfamilyoi.com</Row>
+                    </dl>
+                  </section>
                 </div>
 
                 <div
                   style={{
-                    background: '#f9faf9',
+                    background: '#f8faf9',
                     border: '1px solid var(--line)',
                     borderRadius: 8,
-                    padding: '14px 16px',
+                    padding: '14px 18px',
                     fontSize: 12.5,
                     color: 'var(--muted)',
                     lineHeight: 1.6,
                   }}
                 >
                   <p style={{ margin: 0 }}>
-                    Thù lao từ các ca tư vấn dược lâm sàng sẽ được hệ thống DrFamilyOi đối soát định kỳ và tự động chuyển về tài khoản này.
+                    Thù lao từ các ca tư vấn dược lâm sàng sẽ được hệ thống DrFamilyOi đối soát định kỳ và tự động giải ngân về tài khoản thụ hưởng này sau khi được Quản trị viên đối chiếu hợp lệ.
                   </p>
                 </div>
               </div>
             )}
           </div>
-
-          {/* ── 4. MODAL FOOTER (TỐI GIẢN) ── */}
-          <div
-            style={{
-              padding: '12px 20px',
-              borderTop: '1px solid var(--line)',
-              background: '#fff',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'flex-end',
-            }}
-          >
-            <button
-              type="button"
-              className="btn secondary"
-              style={{ height: 34, fontSize: 13, minWidth: 80 }}
-              onClick={onClose}
-            >
-              Đóng
-            </button>
-          </div>
         </div>
       </div>
+
+      {/* ── Dialog Xác nhận Duyệt & Kích hoạt lại ── */}
+      {confirmActivateOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0, 0, 0, 0.45)',
+            backdropFilter: 'blur(2px)',
+            zIndex: 1200,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+          onClick={() => setConfirmActivateOpen(false)}
+        >
+          <div
+            style={{
+              background: '#fff',
+              borderRadius: 12,
+              padding: '20px 24px',
+              maxWidth: 440,
+              width: '100%',
+              boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+              <div
+                style={{
+                  width: 36,
+                  height: 36,
+                  borderRadius: '50%',
+                  background: '#eef7ee',
+                  color: 'var(--forest)',
+                  display: 'grid',
+                  placeItems: 'center',
+                  flexShrink: 0,
+                }}
+              >
+                <CheckCircle2 style={{ width: 20, height: 20 }} />
+              </div>
+              <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--ink)' }}>
+                Xác nhận duyệt & kích hoạt lại
+              </h3>
+            </div>
+
+            <p style={{ fontSize: 13, color: '#475569', lineHeight: 1.5, margin: '0 0 16px' }}>
+              {targetNewExpiry ? (
+                <>
+                  Hạn giấy phép sẽ cập nhật thành{' '}
+                  <strong style={{ color: '#15803d' }}>{formatDateOnly(targetNewExpiry)}</strong> và tài khoản của dược sĩ{' '}
+                  <strong style={{ color: 'var(--ink)' }}>{fullName}</strong> sẽ được kích hoạt lại hoạt động bình thường.
+                </>
+              ) : (
+                <>
+                  Tài khoản của dược sĩ <strong style={{ color: 'var(--ink)' }}>{fullName}</strong> sẽ được kích hoạt lại hoạt động bình thường trên hệ thống DrFamilyOi.
+                </>
+              )}
+            </p>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+              <button
+                type="button"
+                className="btn secondary"
+                style={{ height: 34, fontSize: 12.5 }}
+                onClick={() => setConfirmActivateOpen(false)}
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                className="btn"
+                style={{
+                  height: 34,
+                  fontSize: 12.5,
+                  background: 'var(--forest)',
+                  borderColor: 'var(--forest)',
+                  color: '#fff',
+                }}
+                onClick={() => {
+                  setConfirmActivateOpen(false)
+                  onClose()
+                  onAction(p, 'activate')
+                }}
+              >
+                Xác nhận kích hoạt
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Dialog Giữ tạm ngưng & Chỉnh sửa lý do (Dựng UI, TODO API) ── */}
+      {keepSuspendOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0, 0, 0, 0.45)',
+            backdropFilter: 'blur(2px)',
+            zIndex: 1200,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+          onClick={() => setKeepSuspendOpen(false)}
+        >
+          <div
+            style={{
+              background: '#fff',
+              borderRadius: 12,
+              padding: '20px 24px',
+              maxWidth: 480,
+              width: '100%',
+              boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+              <div
+                style={{
+                  width: 36,
+                  height: 36,
+                  borderRadius: '50%',
+                  background: '#fee2e2',
+                  color: '#dc2626',
+                  display: 'grid',
+                  placeItems: 'center',
+                  flexShrink: 0,
+                }}
+              >
+                <UserX style={{ width: 20, height: 20 }} />
+              </div>
+              <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--ink)' }}>
+                Giữ tạm ngưng & Cập nhật lý do
+              </h3>
+            </div>
+
+            <p style={{ fontSize: 12.5, color: '#64748b', margin: '0 0 12px' }}>
+              Tài khoản dược sĩ <strong style={{ color: 'var(--ink)' }}>{fullName}</strong> sẽ tiếp tục ở trạng thái tạm ngưng. Bạn có thể cập nhật lý do yêu cầu dược sĩ bổ sung tài liệu:
+            </p>
+
+            <div style={{ marginBottom: 16 }}>
+              <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#334155', marginBottom: 6 }}>
+                Lý do tạm ngưng / Yêu cầu tài liệu:
+              </label>
+              <textarea
+                rows={3}
+                value={keepSuspendReason || p.suspension_reason || p.suspended_reason || p.reason || expiredReason || ''}
+                onChange={(e) => setKeepSuspendReason(e.target.value)}
+                placeholder="Nhập lý do tài liệu chưa hợp lệ hoặc cần bổ sung..."
+                style={{
+                  width: '100%',
+                  padding: '8px 10px',
+                  fontSize: 12.5,
+                  border: '1px solid #cbd5e1',
+                  borderRadius: 6,
+                  outline: 'none',
+                  resize: 'vertical',
+                  fontFamily: 'inherit',
+                  boxSizing: 'border-box',
+                }}
+              />
+              <span style={{ fontSize: 11, color: '#94a3b8', marginTop: 4, display: 'block' }}>
+                * Dược sĩ sẽ nhìn thấy lý do này trên ứng dụng để nộp lại tài liệu chính xác.
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+              <button
+                type="button"
+                className="btn secondary"
+                style={{ height: 34, fontSize: 12.5 }}
+                onClick={() => setKeepSuspendOpen(false)}
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                className="btn red-btn"
+                style={{
+                  height: 34,
+                  fontSize: 12.5,
+                  background: 'var(--red)',
+                  borderColor: 'var(--red)',
+                  color: '#fff',
+                }}
+                onClick={() => {
+                  // TODO: Kết nối API cập nhật lý do tạm ngưng chuyên biệt khi backend hỗ trợ
+                  const finalReason = keepSuspendReason || p.suspension_reason || p.suspended_reason || p.reason || expiredReason
+                  setKeepSuspendOpen(false)
+                  onClose()
+                  onAction(p, 'suspend', finalReason)
+                }}
+              >
+                Lưu & Giữ tạm ngưng
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ── Lightbox phóng to ảnh toàn màn hình ── */}
       {zoomImage && (
@@ -1010,7 +1860,14 @@ export default function PharmacistDetailModal({
                 marginBottom: 10,
               }}
             >
-              <span style={{ fontSize: 14, fontWeight: 500 }}>{zoomImage.title}</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span style={{ fontSize: 14, fontWeight: 500 }}>{zoomImage.title}</span>
+                {(zoomImage.id === 'cert' || /cchn|chứng chỉ hành nghề/i.test(zoomImage.title)) && (isLicenceExpired || hasExpiredField) && (
+                  <span style={{ background: '#dc2626', color: '#fff', fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 4, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <AlertTriangle style={{ width: 12, height: 12 }} /> ĐÃ HẾT HẠN
+                  </span>
+                )}
+              </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                 <a
                   href={zoomImage.url}
