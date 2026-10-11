@@ -153,5 +153,21 @@ export const banUser = async (id, reason = '') => {
   }
 }
 
+// ──────────────────────────────────────────
+// Tài chính (DFOI-16 thanh toán gói, DFOI-17 chi trả dược sĩ)
+// Không có dữ liệu mô phỏng: lỗi là lỗi, không bao giờ giả "thành công" với tiền.
+// ──────────────────────────────────────────
+const clean = (params) => Object.fromEntries(Object.entries(params).filter(([, v]) => v !== '' && v != null))
+
+export const getPayments = (params = {}) => api.get('/admin/payments', { params: clean(params) })
+
+export const getPayment = (id) => api.get(`/admin/payments/${id}`)
+
+export const getPayouts = (params = {}) => api.get('/admin/payouts', { params: clean(params) })
+
+export const getPayout = (id) => api.get(`/admin/payouts/${id}`)
+
+export const recordPayoutPaid = (id) => api.post(`/admin/payouts/${id}/paid`)
+
 export default api
 
