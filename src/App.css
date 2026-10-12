@@ -1107,6 +1107,15 @@ tbody tr:hover {
     color: #c3d3c0
 }
 
+/* Overdue: white on red, red text on --forest was unreadable (DFOI-273). */
+.alert-strip.danger {
+    background: var(--red)
+}
+
+.alert-strip.danger small {
+    color: var(--redp)
+}
+
 .row-actions {
     display: flex;
     gap: 5px
