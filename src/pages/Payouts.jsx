@@ -95,10 +95,10 @@ export default function Payouts() {
       )}
 
       {overdue?.count > 0 && (
-        <div className="alert-strip" role="alert" style={{ marginBottom: 16 }}>
+        <div className="alert-strip danger" role="alert" style={{ marginBottom: 16 }}>
           <WalletCards />
           <p>
-            <strong className="red-text">
+            <strong>
               {overdue.count} khoản quá hạn · {vnd(overdue.sum)}
             </strong>
             <small>Hệ thống nhắc mỗi ngày cho tới khi được ghi nhận là Đã trả.</small>
