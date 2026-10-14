@@ -169,5 +169,26 @@ export const getPayout = (id) => api.get(`/admin/payouts/${id}`)
 
 export const recordPayoutPaid = (id) => api.post(`/admin/payouts/${id}/paid`)
 
+// ──────────────────────────────────────────
+// Quản lý Khiếu nại & Hỗ trợ (Report Management / Tickets)
+// ──────────────────────────────────────────
+export const getAdminReports = (params = {}) => {
+  const query = { ...params }
+  if (query.status === 'ALL') delete query.status
+  if (query.topic === 'ALL') delete query.topic
+  return api.get('/admin/reports', { params: clean(query) })
+}
+
+export const getAdminReportDetail = (id) => api.get(`/admin/reports/${id}`)
+
+export const updateAdminReport = (id, data = {}) => {
+  const payload = {
+    status: data.status,
+    adminNotes: data.adminNotes ?? data.admin_notes ?? '',
+    admin_notes: data.adminNotes ?? data.admin_notes ?? '',
+  }
+  return api.patch(`/admin/reports/${id}`, payload)
+}
+
 export default api
 

@@ -18,6 +18,7 @@ export default function Topbar({
   parentGroup = 'TỔNG QUAN',
   currentTitle = 'Dashboard',
   onToggleSidebar,
+  unreadCount = 0,
 }) {
   return (
     <header className="topbar">
@@ -50,10 +51,10 @@ export default function Topbar({
         <button
           type="button"
           className="bell"
-          aria-label="3 thông báo mới chưa đọc"
+          aria-label={unreadCount ? `${unreadCount} thông báo mới` : 'Thông báo'}
         >
           <BellRing aria-hidden="true" />
-          <i aria-hidden="true">3</i>
+          {unreadCount > 0 && <i aria-hidden="true">{unreadCount}</i>}
         </button>
 
         <span className="current-date">{fmtCurrentDate()}</span>
