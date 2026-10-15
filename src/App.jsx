@@ -36,6 +36,7 @@ import UserManagement from './pages/UserManagement'
 import DailyHealthTips from './pages/DailyHealthTips'
 import Payments from './pages/Payments'
 import Payouts from './pages/Payouts'
+import ReportManagement from './pages/ReportManagement'
 
 // ── Cấu hình danh mục điều hướng ────────────────────────────────
 const navGroups = [
@@ -134,16 +135,7 @@ function Shell({ user, onLogout }) {
                 />
               }
             />
-            <Route
-              path="/tickets"
-              element={
-                <UnderDevelopment
-                  title="Khiếu nại & Hỗ trợ"
-                  description="Tiếp nhận, phân loại và phản hồi yêu cầu khiếu nại từ người dùng."
-                  icon={MessageSquareWarning}
-                />
-              }
-            />
+            <Route path="/tickets" element={<ReportManagement />} />
             <Route
               path="/drugs"
               element={
