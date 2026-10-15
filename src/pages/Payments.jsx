@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronRight, CreditCard, RefreshCcw, Search, WalletCards } from 'lucide-react'
-import { getPayments, getPayouts } from '../services/api'
+import { getPatients, getPayments, getPayouts, getPharmacists } from '../services/api'
 import { EmptyRow, ErrorStrip, LoadingRow, Pager, Person, StatusDot } from '../components/finance/financeUi'
 import PaymentStats from '../components/finance/PaymentStats'
 import PaymentDetailModal from '../components/finance/PaymentDetailModal'
@@ -108,6 +108,44 @@ function useCounts(load, statuses, reload) {
   return counts
 }
 
+const listOf = (res) =>
+  [res?.data, res?.patients, res?.users, res, res?.content].find(Array.isArray) || []
+
+/**
+ * `/admin/payments` và `/admin/payouts` không trả ảnh đại diện, nên lấy `avatar_url` từ chính API của
+ * trang Quản lý người dùng (`getPatients`) / Quản lý dược sĩ (`getPharmacists`), ghép theo id.
+ * Lỗi thì trả map rỗng: bảng vẫn hiện chữ cái đầu như trước.
+ */
+function useAvatars(load, idOf, avatarOf, reload) {
+  const [avatars, setAvatars] = useState({})
+
+  useEffect(() => {
+    let live = true
+    load()
+      .then((res) => {
+        const map = {}
+        for (const row of listOf(res)) {
+          const id = idOf(row)
+          const url = avatarOf(row)
+          if (id && url) map[id] = url
+        }
+        if (live) setAvatars(map)
+      })
+      .catch(() => live && setAvatars({}))
+    return () => {
+      live = false
+    }
+  }, [load, idOf, avatarOf, reload])
+
+  return avatars
+}
+
+// Cùng thứ tự ưu tiên với UserTable / PharmacistTable.
+const patientId = (u) => u.id
+const patientAvatar = (u) => u.avatar_url || u.avatar || u.photo_url || u.picture || u.users?.avatar_url
+const pharmacistId = (p) => p.user_id || p.users?.id || p.id
+const pharmacistAvatar = (p) => p.users?.avatar_url || p.avatar_url || p.avatar || p.photo_url
+
 function SubscriptionPayments({ reload }) {
   const [filters, setFilters] = useState({ q: '', status: '', package: '', gateway: '', from: '', to: '' })
   const [query, setQuery] = useState(filters)
@@ -126,6 +164,7 @@ function SubscriptionPayments({ reload }) {
   }, [filters])
 
   const counts = useCounts(getPayments, PAYMENT_STATUSES, reload)
+  const avatars = useAvatars(getPatients, patientId, patientAvatar, reload)
   const { data, error, loading } = usePage(
     getPayments,
     { ...query, page, size: PAGE_SIZE },
@@ -221,7 +260,7 @@ function SubscriptionPayments({ reload }) {
                 rows.map((p) => (
                   <tr key={p.id} onClick={() => setSelected(p)} style={{ cursor: 'pointer' }}>
                     <td>
-                      <Person name={p.user?.full_name} sub={p.user?.email} />
+                      <Person name={p.user?.full_name} sub={p.user?.email} avatar={avatars[p.user?.id]} />
                     </td>
                     <td className="ut-cell-text" style={{ whiteSpace: 'nowrap' }}>
                       #{p.reference}
@@ -279,6 +318,7 @@ function RecordedPayouts({ reload }) {
   const [retry, setRetry] = useState(0)
 
   const counts = useCounts(getPayouts, PAYOUT_STATUSES, reload)
+  const avatars = useAvatars(getPharmacists, pharmacistId, pharmacistAvatar, reload)
   const { data, error, loading } = usePage(
     getPayouts,
     { status: 'PAID', period, page, size: PAGE_SIZE },
@@ -340,7 +380,12 @@ function RecordedPayouts({ reload }) {
                 rows.map((p) => (
                   <tr key={p.id}>
                     <td>
-                      <Person name={p.pharmacist?.full_name} sub={p.pharmacist?.email} prefix="DS. " />
+                      <Person
+                        name={p.pharmacist?.full_name}
+                        sub={p.pharmacist?.email}
+                        avatar={avatars[p.pharmacist?.id]}
+                        prefix="DS. "
+                      />
                     </td>
                     <td className="ut-cell-text">{monthLabel(p.period)}</td>
                     <td className="ut-cell-text" style={{ textAlign: 'right', fontWeight: 600, whiteSpace: 'nowrap' }}>

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 
 /** Shared bits of the two finance pages (DFOI-16, DFOI-17). */
@@ -42,13 +43,22 @@ function initials(name = '') {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
 }
 
-/** Ô người dùng: avatar chữ cái đầu + tên + dòng phụ, cùng khuôn `ut-person` của UserTable. */
-export function Person({ name, sub, prefix = '' }) {
+/**
+ * Ô người dùng: avatar + tên + dòng phụ, cùng khuôn `ut-person` của UserTable.
+ * Không có ảnh hoặc ảnh lỗi thì hiện chữ cái đầu, như `TableUserAvatar`.
+ */
+export function Person({ name, sub, avatar, prefix = '' }) {
   const label = name ? `${prefix}${name}` : '—'
+  // Nhớ URL đã lỗi thay vì cờ boolean: đổi sang ảnh khác thì tự thử tải lại.
+  const [failedSrc, setFailedSrc] = useState(null)
   return (
     <div className="ut-person">
       <span className="ut-avatar" aria-hidden="true">
-        {initials(name)}
+        {avatar && failedSrc !== avatar ? (
+          <img src={avatar} alt="" onError={() => setFailedSrc(avatar)} />
+        ) : (
+          initials(name)
+        )}
       </span>
       <div className="ut-person-text">
         <strong title={label}>{label}</strong>
