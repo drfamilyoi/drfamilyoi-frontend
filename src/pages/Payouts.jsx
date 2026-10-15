@@ -125,9 +125,10 @@ export default function Payouts() {
               setStatus(e.target.value)
               setPage(0)
             }}
+            style={{ borderRadius: 6 }}
             aria-label="Lọc theo trạng thái"
           >
-            <option value="">Mọi trạng thái</option>
+            <option value="">Tất cả trạng thái</option>
             <option value="PENDING">Chờ trả</option>
             <option value="OVERDUE">Quá hạn</option>
             <option value="PAID">Đã trả</option>

@@ -1,15 +1,29 @@
 import { useEffect, useState } from 'react'
-import { RefreshCcw, Search } from 'lucide-react'
-import { getPayment, getPayments, getPayouts } from '../services/api'
-import { Drawer, ErrorStrip, Pager, Rows, Status } from '../components/finance/financeUi'
-import { dateTime, day, GATEWAYS, monthLabel, PACKAGES, vnd } from '../components/finance/finance'
+import { Link } from 'react-router-dom'
+import { ChevronRight, CreditCard, RefreshCcw, Search, WalletCards } from 'lucide-react'
+import { getPayments, getPayouts } from '../services/api'
+import { EmptyRow, ErrorStrip, LoadingRow, Pager, Person, StatusDot } from '../components/finance/financeUi'
+import PaymentStats from '../components/finance/PaymentStats'
+import PaymentDetailModal from '../components/finance/PaymentDetailModal'
+import { dateTime, GATEWAYS, monthLabel, PACKAGES, vnd } from '../components/finance/finance'
+
+const PAGE_SIZE = 20
+const TABS = [
+  ['subscriptions', 'Thanh toán gói'],
+  ['payouts', 'Chi trả dược sĩ'],
+]
+const PAYMENT_STATUSES = ['PAID', 'PENDING', 'FAILED', 'CANCELLED']
+const PAYOUT_STATUSES = ['PAID', 'PENDING', 'OVERDUE']
 
 /**
  * Thanh toán (DFOI-16, UC-86). Hai tab chỉ đọc: thanh toán gói của người dùng và các khoản
  * chi trả dược sĩ đã ghi nhận. Lọc và phân trang phía máy chủ; không có nút tạo / sửa / hoàn tiền.
+ * Cùng khuôn với Quản lý người dùng / dược sĩ: header + Làm mới, 3 thẻ chỉ số, bảng `ut-*`.
  */
 export default function Payments() {
   const [tab, setTab] = useState('subscriptions')
+  const [reload, setReload] = useState(0)
+
   return (
     <>
       <header className="page-header">
@@ -17,28 +31,89 @@ export default function Payments() {
           <h1>Thanh toán</h1>
           <p>Giao dịch mua gói của người dùng và các khoản đã chi trả cho dược sĩ.</p>
         </div>
-        <div className="header-actions" style={{ display: 'flex', gap: 6 }}>
-          <button type="button" className={`btn ${tab === 'subscriptions' ? '' : 'secondary'}`} onClick={() => setTab('subscriptions')}>
-            Thanh toán gói
-          </button>
-          <button type="button" className={`btn ${tab === 'payouts' ? '' : 'secondary'}`} onClick={() => setTab('payouts')}>
-            Chi trả dược sĩ
+        <div className="header-actions">
+          <div className="pa-tabs" role="tablist" aria-label="Loại thanh toán">
+            {TABS.map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={tab === key}
+                className={`pa-tab ${tab === key ? 'active' : ''}`}
+                onClick={() => setTab(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="btn secondary"
+            onClick={() => setReload((n) => n + 1)}
+            title="Làm mới dữ liệu từ máy chủ"
+          >
+            <RefreshCcw className="icon-sm" aria-hidden="true" /> Làm mới
           </button>
         </div>
       </header>
-      {tab === 'subscriptions' ? <SubscriptionPayments /> : <RecordedPayouts />}
+
+      {tab === 'subscriptions' ? <SubscriptionPayments reload={reload} /> : <RecordedPayouts reload={reload} />}
     </>
   )
 }
 
-function SubscriptionPayments() {
+/**
+ * Tải một trang danh sách. `loading` suy ra từ khoá yêu cầu (tham số + lượt tải lại), nên khi đổi
+ * bộ lọc hay bấm Làm mới thì bảng hiện "Đang tải…" như các trang khác mà không cần setState trong effect.
+ */
+function usePage(load, params, tick, skip = false) {
+  const key = JSON.stringify([params, tick])
+  const [result, setResult] = useState({ key: null, data: null, error: null })
+
+  useEffect(() => {
+    if (skip) return
+    let live = true
+    const [query] = JSON.parse(key)
+    load(query)
+      .then((data) => live && setResult({ key, data, error: null }))
+      .catch((e) => live && setResult((r) => ({ key, data: r.data, error: e.message || 'Không tải được dữ liệu.' })))
+    return () => {
+      live = false
+    }
+  }, [load, key, skip])
+
+  return {
+    data: result.data,
+    error: result.key === key ? result.error : null,
+    loading: !skip && result.key !== key,
+  }
+}
+
+/** Số dòng theo từng trạng thái cho 3 thẻ chỉ số: mỗi trạng thái một yêu cầu `size=1`, đọc `total`. */
+function useCounts(load, statuses, reload) {
+  const [counts, setCounts] = useState(null)
+  const list = statuses.join(',')
+
+  useEffect(() => {
+    let live = true
+    const keys = list.split(',')
+    Promise.all(keys.map((status) => load({ status, size: 1 }).then((r) => Math.max(0, Number(r?.total) || 0))))
+      .then((values) => live && setCounts(Object.fromEntries(keys.map((k, i) => [k, values[i]]))))
+      .catch(() => live && setCounts(null))
+    return () => {
+      live = false
+    }
+  }, [load, list, reload])
+
+  return counts
+}
+
+function SubscriptionPayments({ reload }) {
   const [filters, setFilters] = useState({ q: '', status: '', package: '', gateway: '', from: '', to: '' })
   const [query, setQuery] = useState(filters)
   const [page, setPage] = useState(0)
-  const [data, setData] = useState(null)
-  const [error, setError] = useState(null)
-  const [detail, setDetail] = useState(null)
-  const [reload, setReload] = useState(0)
+  const [retry, setRetry] = useState(0)
+  const [selected, setSelected] = useState(null)
   const badRange = Boolean(query.from && query.to && query.to < query.from)
 
   // Gõ tìm kiếm thì chờ 400 ms rồi mới hỏi máy chủ.
@@ -50,230 +125,246 @@ function SubscriptionPayments() {
     return () => clearTimeout(t)
   }, [filters])
 
-  useEffect(() => {
-    if (badRange) return
-    let live = true
-    getPayments({ ...query, page, size: 20 })
-      .then((r) => live && (setData(r), setError(null)))
-      .catch((e) => live && setError(e.message || 'Không tải được danh sách thanh toán.'))
-    return () => {
-      live = false
-    }
-  }, [query, page, reload, badRange])
-  const load = () => setReload((n) => n + 1)
-
-  const open = (id) =>
-    getPayment(id)
-      .then(setDetail)
-      .catch((e) => setError(e.message))
+  const counts = useCounts(getPayments, PAYMENT_STATUSES, reload)
+  const { data, error, loading } = usePage(
+    getPayments,
+    { ...query, page, size: PAGE_SIZE },
+    `${reload}.${retry}`,
+    badRange
+  )
 
   const set = (k) => (e) => setFilters((f) => ({ ...f, [k]: e.target.value }))
   const rows = data?.content || []
 
   return (
-    <section className="panel" style={{ borderRadius: 8, overflow: 'hidden' }}>
-      <div className="toolbar" style={{ flexWrap: 'wrap', gap: 10, padding: '14px 16px' }}>
-        <div className="search" style={{ flex: '1 1 240px', minWidth: 220 }}>
-          <Search aria-hidden="true" />
+    <>
+      <ErrorStrip
+        error={badRange ? 'Ngày kết thúc phải sau ngày bắt đầu.' : error}
+        onRetry={badRange ? null : () => setRetry((n) => n + 1)}
+      />
+
+      <PaymentStats tab="subscriptions" counts={counts} />
+
+      <section className="panel" style={{ borderRadius: 8, overflow: 'hidden' }}>
+        {/* ── Toolbar: Tìm kiếm & Lọc ── */}
+        <div className="toolbar" style={{ flexWrap: 'wrap', gap: 10, padding: '14px 16px' }}>
+          <div className="search" style={{ flex: '1 1 280px', minWidth: 260, borderRadius: 6 }}>
+            <Search aria-hidden="true" />
+            <input
+              type="search"
+              value={filters.q}
+              onChange={set('q')}
+              placeholder="Tìm theo mã giao dịch, email hoặc tên người dùng…"
+              aria-label="Tìm thanh toán"
+            />
+          </div>
+          <select value={filters.status} onChange={set('status')} style={{ borderRadius: 6 }} aria-label="Lọc theo trạng thái">
+            <option value="">Tất cả trạng thái</option>
+            <option value="PAID">Thành công</option>
+            <option value="PENDING">Đang chờ</option>
+            <option value="FAILED">Thất bại</option>
+            <option value="CANCELLED">Đã huỷ</option>
+          </select>
+          <select value={filters.package} onChange={set('package')} style={{ borderRadius: 6 }} aria-label="Lọc theo gói">
+            <option value="">Tất cả gói</option>
+            {Object.entries(PACKAGES).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+          <select value={filters.gateway} onChange={set('gateway')} style={{ borderRadius: 6 }} aria-label="Lọc theo cổng">
+            <option value="">Tất cả cổng</option>
+            {Object.entries(GATEWAYS).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+          <input type="date" value={filters.from} onChange={set('from')} aria-label="Từ ngày" title="Từ ngày" />
           <input
-            type="search"
-            value={filters.q}
-            onChange={set('q')}
-            placeholder="Mã giao dịch, email hoặc tên người dùng…"
-            aria-label="Tìm thanh toán"
+            type="date"
+            value={filters.to}
+            min={filters.from || undefined}
+            onChange={set('to')}
+            aria-label="Đến ngày"
+            title="Đến ngày"
           />
         </div>
-        <select value={filters.status} onChange={set('status')} aria-label="Lọc theo trạng thái">
-          <option value="">Mọi trạng thái</option>
-          <option value="PAID">Thành công</option>
-          <option value="PENDING">Đang chờ</option>
-          <option value="FAILED">Thất bại</option>
-          <option value="CANCELLED">Đã huỷ</option>
-        </select>
-        <select value={filters.package} onChange={set('package')} aria-label="Lọc theo gói">
-          <option value="">Mọi gói</option>
-          {Object.entries(PACKAGES).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-        </select>
-        <select value={filters.gateway} onChange={set('gateway')} aria-label="Lọc theo cổng">
-          <option value="">Mọi cổng</option>
-          {Object.entries(GATEWAYS).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-        </select>
-        <input type="date" value={filters.from} onChange={set('from')} aria-label="Từ ngày" />
-        <input type="date" value={filters.to} min={filters.from || undefined} onChange={set('to')} aria-label="Đến ngày" />
-        <button type="button" className="btn secondary" onClick={load} title="Làm mới">
-          <RefreshCcw className="icon-sm" aria-hidden="true" />
-        </button>
-      </div>
-      <div style={{ padding: '0 16px' }}>
-        <ErrorStrip error={badRange ? 'Ngày kết thúc phải sau ngày bắt đầu.' : error} onRetry={badRange ? null : load} />
-      </div>
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>MÃ GIAO DỊCH</th>
-              <th>NGƯỜI DÙNG</th>
-              <th>GÓI</th>
-              <th>CỔNG</th>
-              <th style={{ textAlign: 'right' }}>SỐ TIỀN</th>
-              <th>TRẠNG THÁI</th>
-            </tr>
-          </thead>
-          <tbody>
-            {!data && !error ? (
-              <tr>
-                <td colSpan={6} style={{ textAlign: 'center', padding: '36px 0', color: 'var(--muted)' }}>
-                  Đang tải…
-                </td>
-              </tr>
-            ) : rows.length === 0 ? (
-              <tr>
-                <td colSpan={6}>
-                  <div className="empty" style={{ height: 'auto', padding: 28 }}>
-                    <Search />
-                    <strong>Không có giao dịch phù hợp</strong>
-                    <span>Thử thay đổi từ khoá hoặc bộ lọc.</span>
-                  </div>
-                </td>
-              </tr>
-            ) : (
-              rows.map((p) => (
-                <tr key={p.id} onClick={() => open(p.id)} style={{ cursor: 'pointer' }}>
-                  <td>
-                    <strong>#{p.reference}</strong>
-                    <small className="block">{dateTime(p.created_at)}</small>
-                  </td>
-                  <td>
-                    {p.user?.full_name || '—'}
-                    <small className="block">{p.user?.email}</small>
-                  </td>
-                  <td>{PACKAGES[p.package] || p.package}</td>
-                  <td>{GATEWAYS[p.gateway] || p.gateway}</td>
-                  <td style={{ textAlign: 'right' }}>
-                    <strong>{vnd(p.amount)}</strong>
-                  </td>
-                  <td>
-                    <Status value={p.status} />
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
-      {data && <Pager page={data.page} totalPages={data.totalPages} total={data.total} onPage={setPage} />}
 
-      {detail && (
-        <Drawer kicker="THANH TOÁN GÓI" title={`#${detail.reference}`} onClose={() => setDetail(null)}>
-          <Rows
-            rows={[
-              ['Người dùng', `${detail.user?.full_name || '—'} · ${detail.user?.email || ''}`],
-              ['Gói', PACKAGES[detail.package] || detail.package],
-              ['Cổng', GATEWAYS[detail.gateway] || detail.gateway],
-              ['Mã giao dịch cổng', detail.gateway_txn_id],
-              ['Số tiền thu', vnd(detail.amount)],
-              detail.list_price_vnd != null && Number(detail.list_price_vnd) !== Number(detail.amount)
-                ? ['Giá gói', `${vnd(detail.list_price_vnd)} (thu thử nghiệm)`]
-                : null,
-              ['Trạng thái', <Status key="s" value={detail.status} />],
-              detail.failure_reason ? ['Lý do', detail.failure_reason] : null,
-              ['Kỳ gói', detail.coveredFrom ? `${day(detail.coveredFrom)} → ${day(detail.coveredTo)}` : '—'],
-              ['Tạo lúc', dateTime(detail.created_at)],
-              ['Thanh toán lúc', dateTime(detail.paid_at)],
-            ]}
+        {/* ── Bảng dữ liệu ── */}
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style={{ width: '24%' }}>NGƯỜI DÙNG</th>
+                <th>MÃ GIAO DỊCH</th>
+                <th>GÓI</th>
+                <th>CỔNG</th>
+                <th style={{ textAlign: 'right' }}>SỐ TIỀN</th>
+                <th>THỜI GIAN</th>
+                <th>TRẠNG THÁI</th>
+                <th style={{ textAlign: 'right' }}>THAO TÁC</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <LoadingRow colSpan={8} text="Đang tải danh sách giao dịch từ máy chủ…" />
+              ) : rows.length === 0 ? (
+                <EmptyRow
+                  colSpan={8}
+                  icon={CreditCard}
+                  title={error ? 'Không tải được giao dịch' : 'Không có giao dịch phù hợp'}
+                  text={error ? 'Bấm Thử lại ở thông báo phía trên.' : 'Không có giao dịch nào phù hợp với bộ lọc hiện tại.'}
+                />
+              ) : (
+                rows.map((p) => (
+                  <tr key={p.id} onClick={() => setSelected(p)} style={{ cursor: 'pointer' }}>
+                    <td>
+                      <Person name={p.user?.full_name} sub={p.user?.email} />
+                    </td>
+                    <td className="ut-cell-text" style={{ whiteSpace: 'nowrap' }}>
+                      #{p.reference}
+                    </td>
+                    <td className="ut-cell-text">{PACKAGES[p.package] || p.package}</td>
+                    <td className="ut-cell-text">{GATEWAYS[p.gateway] || p.gateway}</td>
+                    <td className="ut-cell-text" style={{ textAlign: 'right', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                      {vnd(p.amount)}
+                    </td>
+                    <td className="ut-cell-muted">{dateTime(p.created_at)}</td>
+                    <td>
+                      <StatusDot value={p.status} />
+                    </td>
+                    <td style={{ textAlign: 'right' }}>
+                      <button
+                        type="button"
+                        className="user-row-expand-btn"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setSelected(p)
+                        }}
+                        title="Xem chi tiết"
+                        aria-label={`Xem chi tiết giao dịch #${p.reference}`}
+                      >
+                        <ChevronRight className="user-row-expand-icon" />
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+        {data && (
+          <Pager
+            page={data.page}
+            totalPages={data.totalPages}
+            total={data.total}
+            onPage={setPage}
+            unit="giao dịch"
+            disabled={loading}
           />
-        </Drawer>
-      )}
-    </section>
+        )}
+      </section>
+
+      {/* ── Modal chi tiết giao dịch ── */}
+      {selected && <PaymentDetailModal payment={selected} onClose={() => setSelected(null)} />}
+    </>
   )
 }
 
-function RecordedPayouts() {
+function RecordedPayouts({ reload }) {
   const [period, setPeriod] = useState('')
   const [page, setPage] = useState(0)
-  const [data, setData] = useState(null)
-  const [error, setError] = useState(null)
-  const [reload, setReload] = useState(0)
+  const [retry, setRetry] = useState(0)
 
-  useEffect(() => {
-    let live = true
-    getPayouts({ status: 'PAID', period, page, size: 20 })
-      .then((r) => live && (setData(r), setError(null)))
-      .catch((e) => live && setError(e.message || 'Không tải được các khoản chi trả.'))
-    return () => {
-      live = false
-    }
-  }, [period, page, reload])
-  const load = () => setReload((n) => n + 1)
+  const counts = useCounts(getPayouts, PAYOUT_STATUSES, reload)
+  const { data, error, loading } = usePage(
+    getPayouts,
+    { status: 'PAID', period, page, size: PAGE_SIZE },
+    `${reload}.${retry}`
+  )
   const rows = data?.content || []
 
   return (
-    <section className="panel" style={{ borderRadius: 8, overflow: 'hidden' }}>
-      <div className="toolbar" style={{ gap: 10, padding: '14px 16px' }}>
-        <input
-          type="month"
-          value={period}
-          onChange={(e) => {
-            setPeriod(e.target.value)
-            setPage(0)
-          }}
-          aria-label="Kỳ"
-        />
-        <span className="muted" style={{ fontSize: 12 }}>
-          Chỉ các kỳ đã ghi nhận là Đã trả. Ghi nhận ở trang Chi trả dược sĩ.
-        </span>
-      </div>
-      <div style={{ padding: '0 16px' }}>
-        <ErrorStrip error={error} onRetry={load} />
-      </div>
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>DƯỢC SĨ</th>
-              <th>KỲ</th>
-              <th style={{ textAlign: 'right' }}>SỐ TIỀN</th>
-              <th>NGÀY TRẢ</th>
-              <th>NGƯỜI GHI NHẬN</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.length === 0 ? (
+    <>
+      <ErrorStrip error={error} onRetry={() => setRetry((n) => n + 1)} />
+
+      <PaymentStats tab="payouts" counts={counts} />
+
+      <section className="panel" style={{ borderRadius: 8, overflow: 'hidden' }}>
+        {/* ── Toolbar: Lọc theo kỳ ── */}
+        <div className="toolbar" style={{ flexWrap: 'wrap', alignItems: 'center', gap: 10, padding: '14px 16px' }}>
+          <input
+            type="month"
+            value={period}
+            onChange={(e) => {
+              setPeriod(e.target.value)
+              setPage(0)
+            }}
+            aria-label="Kỳ"
+            title="Kỳ chi trả"
+          />
+          <span className="muted" style={{ fontSize: 12 }}>
+            Chỉ các kỳ đã ghi nhận là Đã trả. Ghi nhận ở trang{' '}
+            <Link to="/payouts" className="link green" style={{ fontSize: 12, margin: 0 }}>
+              Chi trả dược sĩ
+            </Link>
+            .
+          </span>
+        </div>
+
+        {/* ── Bảng dữ liệu ── */}
+        <div className="table-wrap">
+          <table>
+            <thead>
               <tr>
-                <td colSpan={5}>
-                  <div className="empty" style={{ height: 'auto', padding: 28 }}>
-                    <strong>{data ? 'Chưa có khoản chi trả nào' : 'Đang tải…'}</strong>
-                  </div>
-                </td>
+                <th style={{ width: '30%' }}>DƯỢC SĨ</th>
+                <th>KỲ</th>
+                <th style={{ textAlign: 'right' }}>SỐ TIỀN</th>
+                <th>NGÀY TRẢ</th>
+                <th>NGƯỜI GHI NHẬN</th>
               </tr>
-            ) : (
-              rows.map((p) => (
-                <tr key={p.id}>
-                  <td>
-                    <strong>DS. {p.pharmacist?.full_name || '—'}</strong>
-                    <small className="block">{p.pharmacist?.email}</small>
-                  </td>
-                  <td>{monthLabel(p.period)}</td>
-                  <td style={{ textAlign: 'right' }}>
-                    <strong>{vnd(p.amount_vnd)}</strong>
-                  </td>
-                  <td>{dateTime(p.paid_at)}</td>
-                  <td>{p.recordedByName || '—'}</td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
-      {data && <Pager page={data.page} totalPages={data.totalPages} total={data.total} onPage={setPage} />}
-    </section>
+            </thead>
+            <tbody>
+              {loading ? (
+                <LoadingRow colSpan={5} text="Đang tải các khoản chi trả từ máy chủ…" />
+              ) : rows.length === 0 ? (
+                <EmptyRow
+                  colSpan={5}
+                  icon={WalletCards}
+                  title={error ? 'Không tải được khoản chi trả' : 'Chưa có khoản chi trả nào'}
+                  text={error ? 'Bấm Thử lại ở thông báo phía trên.' : 'Các kỳ ghi nhận Đã trả sẽ hiện ở đây.'}
+                />
+              ) : (
+                rows.map((p) => (
+                  <tr key={p.id}>
+                    <td>
+                      <Person name={p.pharmacist?.full_name} sub={p.pharmacist?.email} prefix="DS. " />
+                    </td>
+                    <td className="ut-cell-text">{monthLabel(p.period)}</td>
+                    <td className="ut-cell-text" style={{ textAlign: 'right', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                      {vnd(p.amount_vnd)}
+                    </td>
+                    <td className="ut-cell-muted">{dateTime(p.paid_at)}</td>
+                    <td className="ut-cell-text">{p.recordedByName || '—'}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+        {data && (
+          <Pager
+            page={data.page}
+            totalPages={data.totalPages}
+            total={data.total}
+            onPage={setPage}
+            unit="khoản chi trả"
+            disabled={loading}
+          />
+        )}
+      </section>
+    </>
   )
 }

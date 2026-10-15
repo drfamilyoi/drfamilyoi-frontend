@@ -771,6 +771,18 @@ svg {
     font-size: 12px
 }
 
+/* Ô chọn ngày / kỳ trong toolbar (Thanh toán, Chi trả dược sĩ) cùng cỡ với select bên cạnh. */
+.toolbar input[type=date],
+.toolbar input[type=month] {
+    height: 37px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: #fff;
+    padding: 0 9px;
+    font-size: 12px;
+    color: var(--ink)
+}
+
 .date-btn {
     display: flex;
     align-items: center;
@@ -3368,6 +3380,10 @@ textarea:focus-visible {
     background: #dc2626;
 }
 
+.ud-state.neutral::before {
+    background: #8a9289;
+}
+
 .ud-id {
     display: flex;
     align-items: center;
@@ -3789,6 +3805,10 @@ textarea:focus-visible {
 
 .ut-state.danger::before {
     background: #c8433d;
+}
+
+.ut-state.neutral::before {
+    background: #8a9289;
 }
 
 .ut-actions {

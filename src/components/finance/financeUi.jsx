@@ -14,9 +14,13 @@ const PAYOUT_STATUS = {
   OVERDUE: ['Quá hạn', 'danger'],
   PAID: ['Đã trả', 'positive'],
 }
+// Tông của `.status` → tông của chấm `.ut-state` / `.ud-state` (bảng và modal của các trang quản lý).
+const DOT = { positive: 'ok', warning: 'warn', danger: 'danger', neutral: 'neutral' }
+
+const statusOf = (value, payout) => (payout ? PAYOUT_STATUS : STATUS)[value] || [value || '—', 'neutral']
 
 export function Status({ value, payout = false }) {
-  const [label, tone] = (payout ? PAYOUT_STATUS : STATUS)[value] || [value || '—', 'neutral']
+  const [label, tone] = statusOf(value, payout)
   return (
     <span className={`status ${tone}`}>
       <i />
@@ -25,24 +29,89 @@ export function Status({ value, payout = false }) {
   )
 }
 
-export function Pager({ page, totalPages, total, onPage }) {
+/** Trạng thái dạng chấm màu như cột TRẠNG THÁI của Người dùng / Dược sĩ. `ud-state` cho modal chi tiết. */
+export function StatusDot({ value, payout = false, className = 'ut-state' }) {
+  const [label, tone] = statusOf(value, payout)
+  return <span className={`${className} ${DOT[tone]}`}>{label}</span>
+}
+
+function initials(name = '') {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return '—'
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
+}
+
+/** Ô người dùng: avatar chữ cái đầu + tên + dòng phụ, cùng khuôn `ut-person` của UserTable. */
+export function Person({ name, sub, prefix = '' }) {
+  const label = name ? `${prefix}${name}` : '—'
+  return (
+    <div className="ut-person">
+      <span className="ut-avatar" aria-hidden="true">
+        {initials(name)}
+      </span>
+      <div className="ut-person-text">
+        <strong title={label}>{label}</strong>
+        <span title={sub || ''}>{sub || '—'}</span>
+      </div>
+    </div>
+  )
+}
+
+export function LoadingRow({ colSpan, text }) {
+  return (
+    <tr>
+      <td colSpan={colSpan} style={{ textAlign: 'center', padding: '36px 0', color: 'var(--muted)' }}>
+        {text}
+      </td>
+    </tr>
+  )
+}
+
+export function EmptyRow({ colSpan, icon: Icon, title, text }) {
+  return (
+    <tr>
+      <td colSpan={colSpan} style={{ textAlign: 'center', padding: '48px 0' }}>
+        <div className="empty" style={{ height: 'auto', padding: 20 }}>
+          {Icon && <Icon style={{ width: 36, height: 36, color: 'var(--muted)', opacity: 0.6 }} />}
+          <strong style={{ fontSize: 16, margin: '8px 0 4px' }}>{title}</strong>
+          {text && <span style={{ fontSize: 13, color: 'var(--muted)' }}>{text}</span>}
+        </div>
+      </td>
+    </tr>
+  )
+}
+
+const pagerBtn = { padding: '5px 11px', fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 4 }
+
+export function Pager({ page, totalPages, total, onPage, unit = 'kết quả', disabled = false }) {
   if (total <= 0) return null
   return (
-    <div className="toolbar" style={{ justifyContent: 'space-between', padding: '10px 16px' }}>
+    <div
+      className="toolbar"
+      style={{ justifyContent: 'space-between', alignItems: 'center', padding: '11px 16px', borderTop: '1px solid var(--line)' }}
+    >
       <span className="muted" style={{ fontSize: 12 }}>
-        {total} kết quả · trang {page + 1}/{Math.max(totalPages, 1)}
+        Tổng số <strong>{total}</strong> {unit} · Trang <strong>{page + 1}</strong> / {Math.max(totalPages, 1)}
       </span>
       <div style={{ display: 'flex', gap: 6 }}>
-        <button type="button" className="btn secondary" disabled={page <= 0} onClick={() => onPage(page - 1)}>
-          <ChevronLeft className="icon-sm" aria-hidden="true" /> Trước
+        <button
+          type="button"
+          className="btn secondary"
+          style={pagerBtn}
+          disabled={disabled || page <= 0}
+          onClick={() => onPage(page - 1)}
+        >
+          <ChevronLeft style={{ width: 14, height: 14 }} aria-hidden="true" /> Trước
         </button>
         <button
           type="button"
           className="btn secondary"
-          disabled={page + 1 >= totalPages}
+          style={pagerBtn}
+          disabled={disabled || page + 1 >= totalPages}
           onClick={() => onPage(page + 1)}
         >
-          Sau <ChevronRight className="icon-sm" aria-hidden="true" />
+          Sau <ChevronRight style={{ width: 14, height: 14 }} aria-hidden="true" />
         </button>
       </div>
     </div>
