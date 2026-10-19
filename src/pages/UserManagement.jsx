@@ -2,9 +2,8 @@ import { useEffect, useState, useCallback } from 'react'
 import { RefreshCcw } from 'lucide-react'
 import {
   getPatients,
-  lockUser,
-  unlockUser,
   banUser,
+  unbanUser,
 } from '../services/api'
 import UserStats from '../components/user-mgmt/UserStats'
 import UserTable from '../components/user-mgmt/UserTable'
@@ -170,7 +169,9 @@ const SEED_USERS = [
     gender: 'MALE',
     dob: '19/12/1978',
     address: 'Sơn Trà, Đà Nẵng',
-    status: 'LOCKED',
+    status: 'BANNED',
+    is_banned: true,
+    ban_reason: 'Vi phạm nghiêm trọng điều khoản sử dụng',
     created_at: '2026-01-10T11:00:00Z',
     relationships: [
       {
@@ -252,15 +253,16 @@ export default function UserManagement() {
       )
     }).length
     const members = Math.max(0, total - heads)
-    const lockedBanned = list.filter(
-      (u) => u.status === 'LOCKED' || u.status === 'BANNED' || Boolean(u.is_locked) || Boolean(u.is_banned)
+    const banned = list.filter(
+      (u) => u.status === 'BANNED' || Boolean(u.is_banned)
     ).length
 
     return {
       total_users: total,
       total_heads: heads,
       total_members: members,
-      total_locked_banned: lockedBanned,
+      total_banned: banned,
+      total_locked_banned: banned,
     }
   }
 
@@ -322,7 +324,7 @@ export default function UserManagement() {
     })
   }
 
-  // Xác nhận thực hiện Khóa / Mở khóa / Cấm
+  // Xác nhận thực hiện Cấm / Gỡ cấm (Ban / Unban)
   const handleConfirmAction = async (reason) => {
     const { user, type } = actionModal
     if (!user) return
@@ -335,13 +337,10 @@ export default function UserManagement() {
     try {
       if (type === 'ban') {
         await banUser(id, reason)
-        setToast(`Đã cấm tài khoản ${fullName} (Giao diện thử nghiệm - API backend chưa sẵn sàng).`)
-      } else if (type === 'lock') {
-        await lockUser(id, reason)
-        setToast(`Đã tạm khóa tài khoản ${fullName} (Giao diện thử nghiệm - API backend chưa sẵn sàng).`)
+        setToast(`Đã cấm tài khoản ${fullName} thành công.`)
       } else {
-        await unlockUser(id)
-        setToast(`Đã mở khóa tài khoản ${fullName}.`)
+        await unbanUser(id)
+        setToast(`Đã gỡ cấm tài khoản ${fullName} thành công.`)
       }
 
       // Cập nhật trạng thái người dùng tại local state
@@ -349,12 +348,13 @@ export default function UserManagement() {
         prev.map((item) => {
           const itemId = item.id || item.user_id
           if (itemId === id) {
-            const nextStatus = type === 'ban' ? 'BANNED' : type === 'lock' ? 'LOCKED' : 'ACTIVE'
+            const isBanned = type === 'ban'
             return {
               ...item,
-              status: nextStatus,
-              is_locked: type === 'lock',
-              is_banned: type === 'ban',
+              status: isBanned ? 'BANNED' : 'ACTIVE',
+              is_banned: isBanned,
+              banned_at: isBanned ? new Date().toISOString() : null,
+              ban_reason: isBanned ? reason : null,
             }
           }
           return item
@@ -364,10 +364,14 @@ export default function UserManagement() {
       // Cập nhật lại stats
       setStats((prev) => ({
         ...prev,
+        total_banned:
+          type === 'unban'
+            ? Math.max(0, (prev.total_banned ?? prev.total_locked_banned ?? 0) - 1)
+            : (prev.total_banned ?? prev.total_locked_banned ?? 0) + 1,
         total_locked_banned:
-          type === 'unlock'
-            ? Math.max(0, prev.total_locked_banned - 1)
-            : prev.total_locked_banned + 1,
+          type === 'unban'
+            ? Math.max(0, (prev.total_banned ?? prev.total_locked_banned ?? 0) - 1)
+            : (prev.total_banned ?? prev.total_locked_banned ?? 0) + 1,
       }))
 
       // Nếu đang mở detail modal của chính user đó, cập nhật luôn detail
@@ -376,14 +380,16 @@ export default function UserManagement() {
           ...prev,
           user: {
             ...prev.user,
-            status: type === 'ban' ? 'BANNED' : type === 'lock' ? 'LOCKED' : 'ACTIVE',
-            is_locked: type === 'lock',
+            status: type === 'ban' ? 'BANNED' : 'ACTIVE',
             is_banned: type === 'ban',
+            banned_at: type === 'ban' ? new Date().toISOString() : null,
+            ban_reason: type === 'ban' ? reason : null,
           },
         }))
       }
 
-      setActionModal({ open: false, type: 'lock', user: null, submitting: false })
+      setActionModal({ open: false, type: 'ban', user: null, submitting: false })
+      loadUsers()
     } catch (err) {
       alert(`Thao tác không thành công: ${err.message}`)
       setActionModal((m) => ({ ...m, submitting: false }))

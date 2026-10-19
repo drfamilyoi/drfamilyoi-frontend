@@ -1,5 +1,5 @@
 import { useMemo, useState, useEffect } from 'react'
-import { ChevronRight, Lock, Search, ShieldAlert, Unlock, UsersRound } from 'lucide-react'
+import { ChevronRight, Search, ShieldAlert, ShieldCheck, UsersRound } from 'lucide-react'
 
 function getInitials(name = '') {
   const parts = String(name || '').trim().split(/\s+/)
@@ -8,9 +8,9 @@ function getInitials(name = '') {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
 }
 
-function TableUserAvatar({ src, name, isBanned, isLocked }) {
+function TableUserAvatar({ src, name, isBanned }) {
   const [failed, setFailed] = useState(false)
-  const toneClass = isBanned ? ' danger' : isLocked ? ' warn' : ''
+  const toneClass = isBanned ? ' danger' : ''
 
   useEffect(() => {
     setFailed(false)
@@ -40,12 +40,12 @@ function formatDate(iso) {
 
 /**
  * UserTable component
- * Hiển thị danh sách Người dùng & Bệnh nhân, bộ lọc vai trò gia đình, tìm kiếm và các action Chi tiết / Khóa / Cấm
+ * Hiển thị danh sách Người dùng & Bệnh nhân, bộ lọc vai trò gia đình, tìm kiếm và các action Chi tiết / Cấm / Gỡ cấm
  */
 export default function UserTable({
   users = [],
   loading = false,
-  onAction, // (user, 'lock' | 'unlock' | 'ban') => void
+  onAction, // (user, 'ban' | 'unban') => void
   onDetail, // (user) => void
   onSearchChange,
   onRoleFilterChange,
@@ -54,7 +54,7 @@ export default function UserTable({
 }) {
   const [localSearch, setLocalSearch] = useState(searchTerm)
   const [localRoleFilter, setLocalRoleFilter] = useState(roleFilter)
-  const [statusFilter, setStatusFilter] = useState('ALL') // 'ALL' | 'ACTIVE' | 'LOCKED' | 'BANNED'
+  const [statusFilter, setStatusFilter] = useState('ALL') // 'ALL' | 'ACTIVE' | 'BANNED'
 
   // Lọc dữ liệu client-side nếu API trả về danh sách đầy đủ
   const filtered = useMemo(() => {
@@ -90,13 +90,10 @@ export default function UserTable({
         }
       }
 
-      // Lọc trạng thái
-      const isLocked = u.status === 'LOCKED' || Boolean(u.is_locked)
+      // Lọc trạng thái (Chỉ còn ACTIVE và BANNED theo backend)
       const isBanned = u.status === 'BANNED' || Boolean(u.is_banned)
       if (statusFilter === 'ACTIVE') {
-        if (isLocked || isBanned) return false
-      } else if (statusFilter === 'LOCKED') {
-        if (!isLocked) return false
+        if (isBanned) return false
       } else if (statusFilter === 'BANNED') {
         if (!isBanned) return false
       }
@@ -146,7 +143,7 @@ export default function UserTable({
           <option value="INDIVIDUAL">Tài khoản độc lập</option>
         </select>
 
-        {/* Lọc trạng thái */}
+        {/* Lọc trạng thái (Đồng bộ với backend: chỉ có Hoạt động và Bị cấm) */}
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
@@ -155,7 +152,6 @@ export default function UserTable({
         >
           <option value="ALL">Tất cả trạng thái</option>
           <option value="ACTIVE">Đang hoạt động</option>
-          <option value="LOCKED">Tạm khóa</option>
           <option value="BANNED">Bị cấm</option>
         </select>
       </div>
@@ -211,7 +207,6 @@ export default function UserTable({
                   ? 'Tài khoản độc lập'
                   : (u.family_role_label || u.family_role || 'Thành viên')
                 const familyName = u.family_name || u.household_name || `Gia đình ${fullName}`
-                const isLocked = u.status === 'LOCKED' || Boolean(u.is_locked)
                 const isBanned = u.status === 'BANNED' || Boolean(u.is_banned)
                 const createdAt = u.created_at || u.createdAt
                 const avatarUrl = u.avatar_url || u.avatar || u.photo_url || u.picture || u.users?.avatar_url
@@ -224,7 +219,6 @@ export default function UserTable({
                           src={avatarUrl}
                           name={fullName}
                           isBanned={isBanned}
-                          isLocked={isLocked}
                         />
                         <div className="ut-person-text">
                           <strong title={fullName}>{fullName}</strong>
@@ -240,24 +234,30 @@ export default function UserTable({
                     <td className="ut-cell-muted">{formatDate(createdAt)}</td>
 
                     <td>
-                      <span className={`ut-state ${isBanned ? 'danger' : isLocked ? 'warn' : 'ok'}`}>
-                        {isBanned ? 'Bị cấm' : isLocked ? 'Tạm khóa' : 'Hoạt động'}
+                      <span className={`ut-state ${isBanned ? 'danger' : 'ok'}`}>
+                        {isBanned ? 'Bị cấm' : 'Hoạt động'}
                       </span>
                     </td>
 
                     <td>
                       <div className="ut-actions">
-                        {isLocked ? (
-                          <button type="button" className="ut-act" onClick={() => onAction && onAction(u, 'unlock')}>
-                            <Unlock aria-hidden="true" /> Mở khóa
+                        {isBanned ? (
+                          <button
+                            type="button"
+                            className="ut-act"
+                            style={{ color: 'var(--forest)' }}
+                            onClick={() => onAction && onAction(u, 'unban')}
+                            title="Gỡ cấm tài khoản"
+                          >
+                            <ShieldCheck aria-hidden="true" /> Gỡ cấm
                           </button>
                         ) : (
-                          <button type="button" className="ut-act" onClick={() => onAction && onAction(u, 'lock')}>
-                            <Lock aria-hidden="true" /> Khóa
-                          </button>
-                        )}
-                        {!isBanned && (
-                          <button type="button" className="ut-act danger" onClick={() => onAction && onAction(u, 'ban')}>
+                          <button
+                            type="button"
+                            className="ut-act danger"
+                            onClick={() => onAction && onAction(u, 'ban')}
+                            title="Cấm tài khoản"
+                          >
                             <ShieldAlert aria-hidden="true" /> Cấm
                           </button>
                         )}

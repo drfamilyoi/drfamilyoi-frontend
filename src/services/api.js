@@ -127,31 +127,16 @@ export const getPatientDetail = async (id) => {
   }
 }
 
-// UI mock/future endpoints for Lock and Ban
-export const lockUser = async (id, reason = '') => {
-  try {
-    return await api.post(`/admin/users/${id}/lock`, { reason })
-  } catch (err) {
-    // Graceful fallback for UI preview
-    return { success: true, message: 'Đã khóa tài khoản (chế độ mô phỏng)' }
-  }
-}
+// Endpoints quản lý Cấm (Ban) và Gỡ cấm (Unban) người dùng (UC-81)
+export const banUser = (id, reason = '') =>
+  api.post(`/admin/users/${id}/ban`, { reason: reason || '' })
 
-export const unlockUser = async (id) => {
-  try {
-    return await api.post(`/admin/users/${id}/unlock`)
-  } catch (err) {
-    return { success: true, message: 'Đã mở khóa tài khoản (chế độ mô phỏng)' }
-  }
-}
+export const unbanUser = (id) =>
+  api.post(`/admin/users/${id}/unban`)
 
-export const banUser = async (id, reason = '') => {
-  try {
-    return await api.post(`/admin/users/${id}/ban`, { reason })
-  } catch (err) {
-    return { success: true, message: 'Đã cấm tài khoản (chế độ mô phỏng)' }
-  }
-}
+// Tương thích ngược nếu còn tham chiếu cũ
+export const lockUser = banUser
+export const unlockUser = unbanUser
 
 // ──────────────────────────────────────────
 // Tài chính (DFOI-16 thanh toán gói, DFOI-17 chi trả dược sĩ)
