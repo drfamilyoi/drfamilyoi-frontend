@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { CheckCircle2, Lock, Network, ShieldAlert, ShieldCheck, Unlock, User, X } from 'lucide-react'
+import { CheckCircle2, Network, ShieldAlert, ShieldCheck, User, X } from 'lucide-react'
 import FamilyGraph from './FamilyGraph'
 import UserGeneralTab from './UserGeneralTab'
 import { getPatientDetail } from '../../services/api'
@@ -15,7 +15,7 @@ export default function UserDetailModal({
   open,
   user,
   onClose,
-  onAction, // (user, 'lock' | 'unlock' | 'ban') => void
+  onAction, // (user, 'ban' | 'unban') => void
   onUserUpdated, // (updatedUser) => void
   onSelectUser, // (member) => void
 }) {
@@ -78,11 +78,9 @@ export default function UserDetailModal({
       : u.family_role === 'INDIVIDUAL'
         ? 'Tài khoản độc lập'
         : 'Thành viên'
-  const status = u.status || (u.is_banned ? 'BANNED' : u.is_locked ? 'LOCKED' : 'ACTIVE')
-  const isLocked = status === 'LOCKED'
-  const isBanned = status === 'BANNED'
-  const statusLabel = isBanned ? 'Bị cấm' : isLocked ? 'Tạm khóa' : 'Đang hoạt động'
-  const statusTone = isBanned ? 'danger' : isLocked ? 'warn' : 'ok'
+  const isBanned = u.status === 'BANNED' || Boolean(u.is_banned)
+  const statusLabel = isBanned ? 'Bị cấm' : 'Đang hoạt động'
+  const statusTone = isBanned ? 'danger' : 'ok'
 
   const currentId = u.id || u.user_id || u.patient_id || targetId
 
@@ -143,42 +141,30 @@ export default function UserDetailModal({
             <h2 style={{ fontSize: 16, fontWeight: 600, color: 'var(--forest)', margin: 0 }}>
               Hồ sơ người dùng & Gia đình
             </h2>
-            {isBanned && (
+            {isBanned ? (
               <span className="status danger" style={{ fontSize: 11.5 }}>
                 <i aria-hidden="true" /> Bị cấm
               </span>
-            )}
-            {isLocked && !isBanned && (
-              <span className="status warning" style={{ fontSize: 11.5 }}>
-                <i aria-hidden="true" /> Tạm khóa
+            ) : (
+              <span className="status positive" style={{ fontSize: 11.5 }}>
+                <i aria-hidden="true" /> Hoạt động
               </span>
             )}
           </div>
 
           <div className="ud-head-actions">
-            {/* Nút thao tác Khóa / Mở khóa */}
-            {isLocked ? (
+            {/* Nút thao tác Cấm / Gỡ cấm tài khoản */}
+            {isBanned ? (
               <button
                 type="button"
                 className="ud-head-btn"
-                onClick={() => onAction && onAction(u, 'unlock')}
+                onClick={() => onAction && onAction(u, 'unban')}
+                style={{ color: '#15803d', borderColor: '#bbf7d0', background: '#f0fdf4' }}
               >
-                <Unlock aria-hidden="true" />
-                <span>Mở khóa</span>
+                <ShieldCheck aria-hidden="true" />
+                <span>Gỡ cấm tài khoản</span>
               </button>
             ) : (
-              <button
-                type="button"
-                className="ud-head-btn warn"
-                onClick={() => onAction && onAction(u, 'lock')}
-              >
-                <Lock aria-hidden="true" />
-                <span>Khóa tài khoản</span>
-              </button>
-            )}
-
-            {/* Nút Cấm tài khoản */}
-            {!isBanned && (
               <button
                 type="button"
                 className="ud-head-btn danger"

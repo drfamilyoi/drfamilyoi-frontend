@@ -2,14 +2,14 @@ import { HeartHandshake, Home, ShieldAlert, UsersRound } from 'lucide-react'
 
 /**
   * UserStats component
-  * 4 thẻ thống kê tổng quan: Tổng người dùng, Chủ hộ gia đình, Thành viên gia đình, Tài khoản bị khóa/cấm
+  * 4 thẻ thống kê tổng quan: Tổng người dùng, Chủ hộ gia đình, Thành viên gia đình, Tài khoản bị cấm
   */
 export default function UserStats({ stats = {} }) {
   const totalUsers = stats.total_patients ?? stats.total_users ?? stats.total ?? 0
   const totalHeads = stats.total_caregivers ?? stats.total_heads ?? stats.total_head_of_household ?? 0
   const totalMembers = stats.connected_members ?? stats.total_members ?? stats.total_family_members ?? 0
-  const totalLockedBanned = stats.total_locked_banned ?? stats.locked ?? 0
-  const activeUsers = Math.max(0, totalUsers - totalLockedBanned)
+  const totalBanned = stats.total_banned ?? stats.total_locked_banned ?? stats.locked ?? 0
+  const activeUsers = Math.max(0, totalUsers - totalBanned)
 
   const items = [
     {
@@ -34,14 +34,14 @@ export default function UserStats({ stats = {} }) {
       danger: false,
     },
     {
-      label: 'TỔNG SỐ TÀI KHOẢN HẠN CHẾ',
-      value: totalLockedBanned,
+      label: 'TÀI KHOẢN BỊ CẤM',
+      value: totalBanned,
       detail:
-        totalLockedBanned > 0
-          ? `${totalLockedBanned} tài khoản tạm khóa hoặc cấm`
-          : 'Không có tài khoản bị hạn chế',
+        totalBanned > 0
+          ? `${totalBanned} tài khoản đang bị cấm`
+          : 'Không có tài khoản bị cấm',
       icon: ShieldAlert,
-      danger: totalLockedBanned > 0,
+      danger: totalBanned > 0,
     },
   ]
 
