@@ -175,5 +175,46 @@ export const updateAdminReport = (id, data = {}) => {
   return api.patch(`/admin/reports/${id}`, payload)
 }
 
+// ──────────────────────────────────────────
+// Quản lý Dữ liệu Thuốc & Dược thư (Drug Data Management)
+// ──────────────────────────────────────────
+export const getAdminDrugs = (params = {}) => {
+  const query = { ...params }
+  if (query.isActive === 'ALL' || query.isActive === '') delete query.isActive
+  return api.get('/admin/drugs', { params: clean(query) })
+}
+
+export const getAdminDrugDetail = (id) => api.get(`/admin/drugs/${id}`)
+
+export const updateAdminDrug = (id, data = {}) => api.put(`/admin/drugs/${id}`, data)
+
+export const setAdminDrugActive = (id, isActive) =>
+  api.patch(`/admin/drugs/${id}/active`, { isActive: Boolean(isActive) })
+
+export const downloadDrugImportTemplate = async () => {
+  const blob = await api.get('/admin/drugs/import/template', {
+    responseType: 'blob',
+  })
+  const url = window.URL.createObjectURL(
+    new Blob([blob], { type: 'text/csv;charset=utf-8;' })
+  )
+  const link = document.createElement('a')
+  link.href = url
+  link.setAttribute('download', 'drug_import_template.csv')
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  window.URL.revokeObjectURL(url)
+}
+
+export const importDrugCsv = (file) => {
+  const formData = new FormData()
+  formData.append('file', file)
+  return api.post('/admin/drugs/import', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 180000, // Nhập CSV lượng lớn có thể mất tới 3 phút
+  })
+}
+
 export default api
 
