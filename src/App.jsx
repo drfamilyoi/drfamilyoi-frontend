@@ -28,6 +28,7 @@ import { supabase } from './services/supabase'
 import Sidebar from './components/layout/Sidebar'
 import Topbar from './components/layout/Topbar'
 import UnderDevelopment from './components/common/UnderDevelopment'
+import ErrorBoundary from './components/common/ErrorBoundary'
 import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
 import PharmacistApproval from './pages/PharmacistApproval'
@@ -37,6 +38,7 @@ import DailyHealthTips from './pages/DailyHealthTips'
 import Payments from './pages/Payments'
 import Payouts from './pages/Payouts'
 import ReportManagement from './pages/ReportManagement'
+import DrugManagement from './pages/DrugManagement'
 
 // ── Cấu hình danh mục điều hướng ────────────────────────────────
 const navGroups = [
@@ -139,11 +141,9 @@ function Shell({ user, onLogout }) {
             <Route
               path="/drugs"
               element={
-                <UnderDevelopment
-                  title="Dược thư quốc gia"
-                  description="Quản lý cơ sở dữ liệu chuyên luận thuốc và hoạt chất."
-                  icon={BookOpen}
-                />
+                <ErrorBoundary>
+                  <DrugManagement />
+                </ErrorBoundary>
               }
             />
             <Route path="/health-tips" element={<DailyHealthTips />} />
