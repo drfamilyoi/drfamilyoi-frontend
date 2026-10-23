@@ -118,19 +118,19 @@ const SEED_REPORTS = [
 ]
 
 /**
- * Sắp xếp mặc định nghiệp vụ:
- * 1. Các ca chưa xử lý (OPEN, IN_PROGRESS) lên trước RESOLVED
- * 2. Cũ nhất lên đầu (chờ lâu nhất ưu tiên xử lý trước)
+ * Sắp xếp mặc định chuẩn LILO (Last In, Last Out):
+ * Cũ nhất lên đầu (created_at asc), mới nhất ở cuối danh sách.
+ * Tie-breaker theo id/reference để đảm bảo thứ tự xác định 100%.
+ * Chỉ dùng cho fallback seed data khi gọi API thất bại.
  */
-function sortReportsByBusinessPriority(list = []) {
+function sortReportsLilo(list = []) {
   return [...list].sort((a, b) => {
-    const aResolved = a.status === 'RESOLVED' ? 1 : 0
-    const bResolved = b.status === 'RESOLVED' ? 1 : 0
-    if (aResolved !== bResolved) return aResolved - bResolved
-
     const timeA = new Date(a.created_at || 0).getTime()
     const timeB = new Date(b.created_at || 0).getTime()
-    return timeA - timeB
+    if (timeA !== timeB) return timeA - timeB
+    const idA = String(a.id || a.reference || '')
+    const idB = String(b.id || b.reference || '')
+    return idA.localeCompare(idB)
   })
 }
 
@@ -180,13 +180,11 @@ export default function ReportManagement() {
         const totalPages =
           res?.total_pages ?? res?.totalPages ?? Math.max(1, Math.ceil(totalItems / (pagination.size || 10)))
 
-        const sortedItems = sortReportsByBusinessPriority(items)
-
-        // Hỗ trợ lọc trạng thái PENDING (tất cả các ca chưa RESOLVED) ở phía client nếu backend không hỗ trợ mã PENDING
+        // Giữ nguyên 100% thứ tự LILO (created_at.asc,id.asc) do Backend đã sắp xếp và phân trang
         const finalItems =
           currentFilters.status === 'PENDING'
-            ? sortedItems.filter((r) => r?.status !== 'RESOLVED')
-            : sortedItems
+            ? items.filter((r) => r?.status !== 'RESOLVED')
+            : items
 
         setReports(finalItems)
         setAllRawReports(items)
@@ -199,7 +197,7 @@ export default function ReportManagement() {
       } catch (err) {
         console.warn('[ReportManagement] Lỗi gọi API getAdminReports, dùng seed data:', err)
 
-        const sortedSeed = sortReportsByBusinessPriority(SEED_REPORTS)
+        const sortedSeed = sortReportsLilo(SEED_REPORTS)
         setAllRawReports(sortedSeed)
 
         const filteredSeed = sortedSeed.filter((item) => {
