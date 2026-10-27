@@ -4,14 +4,14 @@ import { AlertTriangle, BookOpen, CheckCircle2 } from 'lucide-react'
  * DrugStats component
  * 3 thẻ thống kê tổng quan:
  * 1. Tổng số thuốc trong hệ thống
- * 2. Đang lưu hành / hoạt động
- * 3. Hết hạn / Rút số đăng ký
+ * 2. Còn hiệu lực
+ * 3. Hết hạn số đăng ký
  * Cố định, không thể click, đồng bộ với ReportStats.
  */
 export default function DrugStats({ stats = {} }) {
   const total = Number(stats?.total ?? stats?.total_items ?? 0) || 0
   const active = Number(stats?.active ?? stats?.active_count ?? 0) || 0
-  const expiredOrWithdrawn = Number(stats?.expired_or_withdrawn ?? stats?.expired ?? 0) || 0
+  const expiredCount = Number(stats?.expired ?? stats?.expired_or_withdrawn ?? 0) || 0
 
   const items = [
     {
@@ -22,21 +22,24 @@ export default function DrugStats({ stats = {} }) {
       danger: false,
     },
     {
-      label: 'ĐANG LƯU HÀNH',
+      label: 'CÒN HIỆU LỰC',
       value: active,
-      detail: total > 0 ? `${Math.round((active / total) * 100)}% danh mục thuốc đang mở` : 'Đang hoạt động',
+      detail:
+        total > 0
+          ? `${((active / total) * 100).toFixed(1).replace(/\.0$/, '')}% danh mục thuốc đang mở`
+          : 'Còn hiệu lực lưu hành',
       icon: CheckCircle2,
       danger: false,
     },
     {
-      label: 'HẾT HẠN / RÚT SĐK',
-      value: expiredOrWithdrawn,
+      label: 'HẾT HẠN SĐK',
+      value: expiredCount,
       detail:
-        expiredOrWithdrawn > 0
-          ? `${expiredOrWithdrawn} thuốc cần rà soát hạn pháp lý`
+        expiredCount > 0
+          ? `${expiredCount} thuốc cần rà soát hạn pháp lý`
           : 'Tất cả SĐK còn hiệu lực',
       icon: AlertTriangle,
-      danger: expiredOrWithdrawn > 0,
+      danger: expiredCount > 0,
     },
   ]
 
