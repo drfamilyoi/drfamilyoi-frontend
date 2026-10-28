@@ -13,6 +13,26 @@ function formatDateOnly(val) {
   return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`
 }
 
+function getExpiryStatus(val, isHetHanFlag) {
+  if (!val) {
+    return isHetHanFlag ? { status: 'expired', label: 'Hết hạn SĐK', detail: 'Đã hết hạn' } : { status: 'valid', label: 'Còn hiệu lực', detail: 'Số đăng ký còn hiệu lực' }
+  }
+  const exp = new Date(val)
+  if (isNaN(exp.getTime())) {
+    return isHetHanFlag ? { status: 'expired', label: 'Hết hạn SĐK', detail: 'Đã hết hạn' } : { status: 'valid', label: 'Còn hiệu lực', detail: 'Số đăng ký còn hiệu lực' }
+  }
+  const now = new Date()
+  const diffDays = Math.ceil((exp.getTime() - now.getTime()) / (1000 * 60 * 60 * 24))
+  if (isHetHanFlag || diffDays < 0) {
+    return { status: 'expired', label: 'Hết hạn SĐK', detail: `Đã hết hạn ngày ${formatDateOnly(val)}` }
+  }
+  if (diffDays <= 90) {
+    return { status: 'expiring_soon', label: 'Sắp hết hạn', detail: `Hạn ${formatDateOnly(val)} (còn ${diffDays} ngày)` }
+  }
+  const months = Math.max(1, Math.round(diffDays / 30.44))
+  return { status: 'valid', label: 'Còn hiệu lực', detail: `Hạn ${formatDateOnly(val)} (còn khoảng ${months} tháng)` }
+}
+
 export default function DrugTable({
   drugs = [],
   loading = false,
@@ -83,7 +103,7 @@ export default function DrugTable({
           </div>
         </form>
 
-        {/* Lọc trạng thái lưu hành / hiệu lực */}
+        {/* Lọc trạng thái hiệu lực */}
         <select
           value={statusFilter}
           onChange={(e) => onStatusFilterChange && onStatusFilterChange(e.target.value)}
@@ -91,10 +111,9 @@ export default function DrugTable({
           aria-label="Lọc theo trạng thái"
         >
           <option value="ALL">Tất cả trạng thái</option>
-          <option value="ACTIVE">Đang lưu hành</option>
+          <option value="ACTIVE">Còn hiệu lực</option>
           <option value="INACTIVE">Đã ẩn khỏi người dùng</option>
           <option value="EXPIRED">Đã hết hạn SĐK</option>
-          <option value="WITHDRAWN">Đã bị rút SĐK</option>
         </select>
 
         {/* Lọc phân loại ETC / OTC */}
@@ -152,22 +171,24 @@ export default function DrugTable({
                 const sanXuat = drug.cong_ty_san_xuat || drug.manufacturer || '—'
                 const nuocSanXuat = drug.nuoc_san_xuat || drug.country || ''
 
-                // Chuẩn hoá huy hiệu phân loại: chỉ hiển thị nếu là ETC hoặc OTC có nhãn rõ ràng
-                const rawPhanLoai = String(drug.phan_loai_thuoc_enum || drug.classification || '').toUpperCase().trim()
+                // Chuẩn hoá huy hiệu phân loại (1 / ETC -> Kê đơn, 2 / OTC -> Không kê đơn)
+                const rawPhanLoai = String(drug.phan_loai_thuoc_enum || drug.phan_loai || drug.classification || '').toUpperCase().trim()
                 let badgeLabel = null
                 let badgeTooltip = null
+                let badgeColors = { bg: '#e0e7ff', color: '#3730a3' }
                 if (rawPhanLoai === 'ETC' || rawPhanLoai === '1') {
                   badgeLabel = 'ETC'
                   badgeTooltip = 'Thuốc kê đơn (ETC)'
+                  badgeColors = { bg: '#fee2e2', color: '#b91c1c' }
                 } else if (rawPhanLoai === 'OTC' || rawPhanLoai === '2') {
                   badgeLabel = 'OTC'
                   badgeTooltip = 'Thuốc không kê đơn (OTC)'
+                  badgeColors = { bg: '#e0e7ff', color: '#3730a3' }
                 }
-                const isEtc = badgeLabel === 'ETC'
 
                 const isHetHan = Boolean(drug.is_het_han ?? drug.isExpired)
-                const isDaRut = Boolean(drug.is_da_rut_so_dang_ky ?? drug.isWithdrawn)
                 const ngayHetHan = drug.ngay_het_han_so_dang_ky || drug.expiry_date
+                const expStatus = getExpiryStatus(ngayHetHan, isHetHan)
 
                 return (
                   <tr key={id}>
@@ -201,8 +222,8 @@ export default function DrugTable({
                               fontWeight: 600,
                               padding: '1px 5px',
                               borderRadius: 4,
-                              backgroundColor: isEtc ? '#fee2e2' : '#e0e7ff',
-                              color: isEtc ? '#b91c1c' : '#3730a3',
+                              backgroundColor: badgeColors.bg,
+                              color: badgeColors.color,
                               letterSpacing: '0.02em',
                               flexShrink: 0,
                               marginTop: 2,
@@ -242,19 +263,24 @@ export default function DrugTable({
 
                     {/* Hiệu lực SĐK (chỉ hiển thị hiệu lực pháp lý) */}
                     <td style={{ textAlign: 'center' }}>
-                      {isDaRut ? (
-                        <span className="ut-state danger" title="Số đăng ký đã bị thu hồi/rút giấy phép">
-                          Đã rút SĐK
-                        </span>
-                      ) : isHetHan ? (
-                        <span
-                          className="ut-state danger"
-                          title={ngayHetHan ? `Đã hết hạn ngày ${formatDateOnly(ngayHetHan)}` : 'Đã hết hạn'}
-                        >
+                      {expStatus.status === 'expired' ? (
+                        <span className="ut-state danger" title={expStatus.detail}>
                           Hết hạn SĐK
                         </span>
+                      ) : expStatus.status === 'expiring_soon' ? (
+                        <span
+                          className="ut-state"
+                          title={expStatus.detail}
+                          style={{
+                            background: '#fef3c7',
+                            color: '#b45309',
+                            border: '1px solid #fde68a',
+                          }}
+                        >
+                          Sắp hết hạn
+                        </span>
                       ) : (
-                        <span className="ut-state ok" title="Số đăng ký còn hiệu lực lưu hành">
+                        <span className="ut-state ok" title={expStatus.detail}>
                           Còn hiệu lực
                         </span>
                       )}

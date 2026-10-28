@@ -28,6 +28,104 @@ function formatDateTime(val) {
   return `${p(d.getHours())}:${p(d.getMinutes())} ${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()}`
 }
 
+function formatPhanLoai(val) {
+  if (val === undefined || val === null || val === '') return null
+  const raw = String(val).trim()
+  const upper = raw.toUpperCase()
+  const map = {
+    '1': { label: 'Thuốc kê đơn (ETC)', tip: 'Thuốc bắt buộc bán theo đơn bác sĩ (Mã: 1)' },
+    '2': { label: 'Thuốc không kê đơn (OTC)', tip: 'Thuốc được phép bán không cần đơn (Mã: 2)' },
+    'ETC': { label: 'Thuốc kê đơn (ETC)', tip: 'Thuốc bắt buộc bán theo đơn bác sĩ' },
+    'OTC': { label: 'Thuốc không kê đơn (OTC)', tip: 'Thuốc được phép bán không cần đơn' },
+  }
+  if (map[upper]) {
+    return (
+      <span title={map[upper].tip}>
+        {map[upper].label}
+      </span>
+    )
+  }
+  return raw
+}
+
+function formatTieuChuan(val) {
+  if (val === undefined || val === null || val === '') return null
+  const raw = String(val).trim()
+  const upper = raw.toUpperCase()
+  const map = {
+    'NSX': { label: 'Tiêu chuẩn nhà sản xuất (NSX)', tip: 'Tiêu chuẩn chất lượng do nhà sản xuất đăng ký (TCCS / NSX)' },
+    'TCCS': { label: 'Tiêu chuẩn cơ sở (TCCS)', tip: 'Tiêu chuẩn chất lượng do cơ sở sản xuất ban hành' },
+    'BP': { label: 'Dược điển Anh (BP)', tip: 'British Pharmacopoeia' },
+    'USP': { label: 'Dược điển Mỹ (USP)', tip: 'United States Pharmacopeia' },
+    'EP': { label: 'Dược điển Châu Âu (EP)', tip: 'European Pharmacopoeia' },
+    'JP': { label: 'Dược điển Nhật Bản (JP)', tip: 'Japanese Pharmacopoeia' },
+    'DĐVN': { label: 'Dược điển Việt Nam (DĐVN)', tip: 'Dược điển Quốc gia Việt Nam' },
+    'DĐVN V': { label: 'Dược điển Việt Nam V (DĐVN V)', tip: 'Dược điển Việt Nam lần xuất bản thứ 5' },
+    'DĐVN IV': { label: 'Dược điển Việt Nam IV (DĐVN IV)', tip: 'Dược điển Việt Nam lần xuất bản thứ 4' },
+  }
+  if (map[upper]) {
+    return (
+      <span title={map[upper].tip}>
+        {map[upper].label}
+      </span>
+    )
+  }
+  return raw
+}
+
+function renderExpiryBadge(val, isHetHanFlag) {
+  if (!val) {
+    if (isHetHanFlag) {
+      return (
+        <span className="ud-state danger" style={{ fontSize: 13 }}>
+          Đã hết hạn SĐK
+        </span>
+      )
+    }
+    return null
+  }
+
+  const formattedDate = formatDateOnly(val)
+  const exp = new Date(val)
+  if (isNaN(exp.getTime())) return formattedDate
+
+  const now = new Date()
+  const diffDays = Math.ceil((exp.getTime() - now.getTime()) / (1000 * 60 * 60 * 24))
+
+  if (isHetHanFlag || diffDays < 0) {
+    return (
+      <span className="ud-state danger" style={{ fontSize: 13 }}>
+        {formattedDate} <span style={{ color: '#b91c1c', fontWeight: 400 }}>(đã hết hạn)</span>
+      </span>
+    )
+  }
+
+  if (diffDays <= 90) {
+    return (
+      <span
+        className="ud-state warn"
+        style={{ fontSize: 13 }}
+        title="Sắp hết hạn hiệu lực (dưới 90 ngày)"
+      >
+        <span>{formattedDate}</span>
+        <span style={{ color: '#b45309', fontWeight: 400 }}>
+          (sắp hết hạn, còn {diffDays} ngày)
+        </span>
+      </span>
+    )
+  }
+
+  const months = Math.max(1, Math.round(diffDays / 30.44))
+  return (
+    <span className="ud-state" style={{ fontSize: 13 }}>
+      <span>{formattedDate}</span>
+      <span style={{ color: 'var(--muted)', fontWeight: 400 }}>
+        (còn khoảng {months} tháng)
+      </span>
+    </span>
+  )
+}
+
 function Row({ label, children, isEmphasized = false }) {
   const isEmpty =
     children === undefined ||
@@ -37,10 +135,10 @@ function Row({ label, children, isEmphasized = false }) {
 
   return (
     <div className="ud-row">
-      <dt style={{ fontWeight: 400, color: 'var(--muted)' }}>{label}</dt>
-      <dd style={{ fontWeight: isEmphasized ? 600 : 400, color: 'var(--ink)' }}>
+      <dt>{label}</dt>
+      <dd style={isEmphasized ? { fontWeight: 600 } : undefined}>
         {isEmpty ? (
-          <span style={{ color: 'var(--muted)', opacity: 0.65 }}>Chưa có</span>
+          <span style={{ color: 'var(--muted)', fontWeight: 400, opacity: 0.65 }}>Chưa có</span>
         ) : (
           children
         )}
@@ -51,8 +149,8 @@ function Row({ label, children, isEmphasized = false }) {
 
 function FormRow({ label, required = false, children }) {
   return (
-    <div className="ud-row" style={{ alignItems: 'center' }}>
-      <dt style={{ fontWeight: 400, color: 'var(--muted)' }}>
+    <div className="ud-row" style={{ alignItems: 'center', padding: '7px 0' }}>
+      <dt>
         {label} {required && <span style={{ color: '#dc2626' }}>*</span>}
       </dt>
       <dd style={{ fontWeight: 400 }}>{children}</dd>
@@ -115,26 +213,55 @@ export default function DrugDetailModal({
 
   const buildFormFromData = (item) => {
     const details = item?.details || {}
+    const spec = details?.packaging_spec || item?.dong_goi || ''
     return {
       ten_thuoc: item?.ten_thuoc || '',
       so_dang_ky: item?.so_dang_ky || '',
       hoat_chat_chinh: item?.hoat_chat_chinh || '',
       ham_luong: item?.ham_luong || '',
       dang_bao_che: item?.dang_bao_che || '',
-      phan_loai_thuoc_enum: item?.phan_loai_thuoc_enum || 'OTC',
-      packaging_spec: details?.packaging_spec || item?.dong_goi || '',
+      duong_dung: item?.duong_dung || '',
+      tieu_chuan: item?.tieu_chuan || '',
+      tuoi_tho: item?.tuoi_tho || '',
+      phan_loai_thuoc_enum:
+        String(item?.phan_loai_thuoc_enum ?? item?.phan_loai ?? '').trim() === '1'
+          ? 'ETC'
+          : String(item?.phan_loai_thuoc_enum ?? item?.phan_loai ?? '').trim() === '2'
+          ? 'OTC'
+          : item?.phan_loai_thuoc_enum || 'OTC',
+      packaging_spec: spec,
+      dong_goi: spec,
+
       cong_ty_san_xuat: item?.cong_ty_san_xuat || '',
+      dia_chi_san_xuat: item?.dia_chi_san_xuat || '',
       nuoc_san_xuat: item?.nuoc_san_xuat || '',
       cong_ty_dang_ky: item?.cong_ty_dang_ky || '',
+      dia_chi_dang_ky: item?.dia_chi_dang_ky || '',
       nuoc_dang_ky: item?.nuoc_dang_ky || '',
+
+      so_quyet_dinh: item?.so_quyet_dinh || '',
+      dot_cap: item?.dot_cap || '',
+      so_dang_ky_cu: item?.so_dang_ky_cu || '',
+      ghi_chu: item?.ghi_chu || '',
+
       ngay_cap_so_dang_ky: item?.ngay_cap_so_dang_ky
         ? String(item.ngay_cap_so_dang_ky).split('T')[0]
         : '',
       ngay_het_han_so_dang_ky: item?.ngay_het_han_so_dang_ky
         ? String(item.ngay_het_han_so_dang_ky).split('T')[0]
         : '',
+
+      ma_so_ho_so_gia_han: item?.ma_so_ho_so_gia_han || '',
+      ngay_tiep_nhan_hs_gia_han: item?.ngay_tiep_nhan_hs_gia_han
+        ? String(item.ngay_tiep_nhan_hs_gia_han).split('T')[0]
+        : '',
+      ngay_gia_han_so_dang_ky: item?.ngay_gia_han_so_dang_ky
+        ? String(item.ngay_gia_han_so_dang_ky).split('T')[0]
+        : '',
+
       indications: details?.indications || item?.indications || '',
       dosage_instructions: details?.dosage_instructions || item?.dosage_instructions || '',
+      administration_instructions: details?.administration_instructions || item?.administration_instructions || '',
       contraindications: details?.contraindications || item?.contraindications || '',
       side_effects: details?.side_effects || item?.side_effects || '',
       interactions: details?.interactions || item?.interactions || '',
@@ -218,7 +345,6 @@ export default function DrugDetailModal({
 
   const isActive = Boolean(data.is_active ?? data.isActive ?? true)
   const isHetHan = Boolean(data.is_het_han ?? data.isExpired)
-  const isDaRut = Boolean(data.is_da_rut_so_dang_ky ?? data.isWithdrawn)
   const details = data.details || {}
   const monograph = data.monograph || null
   const soDangKy = data.so_dang_ky || data.registration_number || ''
@@ -319,15 +445,19 @@ export default function DrugDetailModal({
     setSuccessMsg(null)
 
     try {
-      const res = await updateAdminDrug(drugId, editForm)
-      const updatedData = res?.data || res || { ...data, ...editForm }
+      const payload = {
+        ...editForm,
+        dong_goi: editForm.dong_goi || editForm.packaging_spec,
+      }
+      const res = await updateAdminDrug(drugId, payload)
+      const updatedData = res?.data || res || { ...data, ...payload }
       setData((prev) => ({ ...prev, ...updatedData }))
       const nextInitial = buildFormFromData({ ...data, ...updatedData })
       setInitialEditForm(nextInitial)
       setEditForm(nextInitial)
       setIsEditing(false)
       setSuccessMsg('Đã lưu thay đổi thông tin thuốc thành công.')
-      if (onDrugUpdated) onDrugUpdated({ ...data, ...editForm, ...updatedData })
+      if (onDrugUpdated) onDrugUpdated({ ...data, ...payload, ...updatedData })
     } catch (err) {
       setErrorMsg(`Lỗi khi lưu thông tin: ${err.message}`)
     } finally {
@@ -393,10 +523,10 @@ export default function DrugDetailModal({
               {data.ten_thuoc || 'Chi tiết thuốc'}
             </h2>
 
-            {/* Badge trạng thái lưu hành / ẩn */}
+            {/* Badge trạng thái hiệu lực / ẩn */}
             {isActive ? (
               <span className="ud-state positive" style={{ fontSize: 11.5 }}>
-                Đang lưu hành
+                Còn hiệu lực
               </span>
             ) : (
               <span
@@ -554,289 +684,368 @@ export default function DrugDetailModal({
 
           {/* ════ TAB 1: THÔNG TIN ĐĂNG KÝ & SẢN XUẤT ════ */}
           {activeTab === 'registration' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
-              {/* Khối 1: Nhận diện & Quy cách */}
+            <div key="tab-registration" className="pm-tab-panel" style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+              {/* Khối 1: Định danh & Bào chế */}
               <section className="ud-section">
-                <h3>Nhận diện & Quy cách</h3>
-                <dl className="ud-list">
-                  {isEditing ? (
-                    <>
-                      <FormRow label="Tên thuốc thương mại" required>
-                        <input
-                          type="text"
-                          required
-                          value={editForm.ten_thuoc}
-                          onChange={(e) => setEditForm({ ...editForm, ten_thuoc: e.target.value })}
-                          style={inputStyle}
-                        />
-                      </FormRow>
-
-                      <FormRow label="Số đăng ký (SĐK)" required>
-                        <input
-                          type="text"
-                          required
-                          value={editForm.so_dang_ky}
-                          onChange={(e) => setEditForm({ ...editForm, so_dang_ky: e.target.value })}
-                          style={inputStyle}
-                        />
-                      </FormRow>
-
-                      <FormRow label="Hoạt chất chính">
-                        <input
-                          type="text"
-                          value={editForm.hoat_chat_chinh}
-                          onChange={(e) => setEditForm({ ...editForm, hoat_chat_chinh: e.target.value })}
-                          style={inputStyle}
-                        />
-                      </FormRow>
-
-                      <FormRow label="Hàm lượng / Nồng độ">
-                        <input
-                          type="text"
-                          value={editForm.ham_luong}
-                          onChange={(e) => setEditForm({ ...editForm, ham_luong: e.target.value })}
-                          style={inputStyle}
-                        />
-                      </FormRow>
-
-                      <FormRow label="Dạng bào chế">
-                        <input
-                          type="text"
-                          value={editForm.dang_bao_che}
-                          onChange={(e) => setEditForm({ ...editForm, dang_bao_che: e.target.value })}
-                          style={inputStyle}
-                        />
-                      </FormRow>
-
-                      <FormRow label="Phân loại">
-                        <select
-                          value={editForm.phan_loai_thuoc_enum}
-                          onChange={(e) => setEditForm({ ...editForm, phan_loai_thuoc_enum: e.target.value })}
-                          style={inputStyle}
-                        >
-                          <option value="OTC">Thuốc không kê đơn (OTC)</option>
-                          <option value="ETC">Thuốc kê đơn (ETC)</option>
-                        </select>
-                      </FormRow>
-
-                      <FormRow label="Quy cách đóng gói">
-                        <input
-                          type="text"
-                          value={editForm.packaging_spec}
-                          onChange={(e) => setEditForm({ ...editForm, packaging_spec: e.target.value })}
-                          style={inputStyle}
-                        />
-                      </FormRow>
-                    </>
-                  ) : (
-                    <>
-                      <Row label="Tên thuốc thương mại" isEmphasized>
-                        {data.ten_thuoc}
-                      </Row>
-                      <div className="ud-row" style={{ alignItems: 'center' }}>
-                        <dt style={{ fontWeight: 400, color: 'var(--muted)' }}>Số đăng ký (SĐK)</dt>
-                        <dd
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: 8,
-                            fontWeight: 400,
-                            color: 'var(--ink)',
-                            margin: 0,
-                          }}
-                        >
-                          <span>{data.so_dang_ky || <span style={{ color: 'var(--muted)', opacity: 0.65 }}>Chưa có</span>}</span>
-                          {data.so_dang_ky && (
-                            <button
-                              type="button"
-                              onClick={handleCopySdk}
-                              title="Sao chép số đăng ký"
-                              aria-label="Sao chép số đăng ký"
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 4,
-                                padding: '2px 8px',
-                                background: '#fff',
-                                border: '1px solid var(--line)',
-                                borderRadius: 4,
-                                fontSize: 11.5,
-                                color: copied ? 'var(--forest)' : 'var(--muted)',
-                                cursor: 'pointer',
-                              }}
-                            >
-                              {copied ? (
-                                <>
-                                  <Check style={{ width: 12, height: 12 }} />
-                                  <span>Đã chép</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Copy style={{ width: 12, height: 12 }} />
-                                  <span>Sao chép</span>
-                                </>
-                              )}
-                            </button>
+                <h3>Định danh & Bào chế</h3>
+                {isEditing ? (
+                  <dl className="ud-list">
+                    <FormRow label="Tên thương mại" required>
+                      <input
+                        type="text"
+                        required
+                        value={editForm.ten_thuoc}
+                        onChange={(e) => setEditForm({ ...editForm, ten_thuoc: e.target.value })}
+                        style={inputStyle}
+                      />
+                    </FormRow>
+                    <FormRow label="Số đăng ký (SĐK)" required>
+                      <input
+                        type="text"
+                        required
+                        value={editForm.so_dang_ky}
+                        onChange={(e) => setEditForm({ ...editForm, so_dang_ky: e.target.value })}
+                        style={inputStyle}
+                      />
+                    </FormRow>
+                    <FormRow label="Hoạt chất chính">
+                      <input
+                        type="text"
+                        value={editForm.hoat_chat_chinh}
+                        onChange={(e) => setEditForm({ ...editForm, hoat_chat_chinh: e.target.value })}
+                        style={inputStyle}
+                      />
+                    </FormRow>
+                    <FormRow label="Hàm lượng">
+                      <input
+                        type="text"
+                        value={editForm.ham_luong}
+                        onChange={(e) => setEditForm({ ...editForm, ham_luong: e.target.value })}
+                        style={inputStyle}
+                      />
+                    </FormRow>
+                    <FormRow label="Dạng bào chế">
+                      <input
+                        type="text"
+                        value={editForm.dang_bao_che}
+                        onChange={(e) => setEditForm({ ...editForm, dang_bao_che: e.target.value })}
+                        style={inputStyle}
+                      />
+                    </FormRow>
+                    <FormRow label="Đường dùng">
+                      <input
+                        type="text"
+                        placeholder="Ví dụ: Uống, Tiêm bắp..."
+                        value={editForm.duong_dung}
+                        onChange={(e) => setEditForm({ ...editForm, duong_dung: e.target.value })}
+                        style={inputStyle}
+                      />
+                    </FormRow>
+                    <FormRow label="Phân loại">
+                      <select
+                        value={editForm.phan_loai_thuoc_enum}
+                        onChange={(e) => setEditForm({ ...editForm, phan_loai_thuoc_enum: e.target.value })}
+                        style={inputStyle}
+                      >
+                        <option value="OTC">Thuốc không kê đơn (OTC)</option>
+                        <option value="ETC">Thuốc kê đơn (ETC)</option>
+                      </select>
+                    </FormRow>
+                    <FormRow label="Quy cách đóng gói">
+                      <input
+                        type="text"
+                        value={editForm.packaging_spec}
+                        onChange={(e) =>
+                          setEditForm({
+                            ...editForm,
+                            packaging_spec: e.target.value,
+                            dong_goi: e.target.value,
+                          })
+                        }
+                        style={inputStyle}
+                      />
+                    </FormRow>
+                    <FormRow label="Tiêu chuẩn chất lượng">
+                      <input
+                        type="text"
+                        placeholder="Ví dụ: NSX, TCCS, DĐVN V, USP, BP..."
+                        value={editForm.tieu_chuan}
+                        onChange={(e) => setEditForm({ ...editForm, tieu_chuan: e.target.value })}
+                        style={inputStyle}
+                      />
+                    </FormRow>
+                    <FormRow label="Tuổi thọ / Hạn dùng">
+                      <input
+                        type="text"
+                        placeholder="Ví dụ: 36 tháng, 24 tháng..."
+                        value={editForm.tuoi_tho}
+                        onChange={(e) => setEditForm({ ...editForm, tuoi_tho: e.target.value })}
+                        style={inputStyle}
+                      />
+                    </FormRow>
+                  </dl>
+                ) : (
+                  <dl className="ud-list">
+                    <Row label="Tên thương mại" isEmphasized>
+                      {data.ten_thuoc}
+                    </Row>
+                    <div className="ud-row" style={{ alignItems: 'center' }}>
+                      <dt>Số đăng ký (SĐK)</dt>
+                      <dd
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                          margin: 0,
+                        }}
+                      >
+                        <span>
+                          {data.so_dang_ky || (
+                            <span style={{ color: 'var(--muted)', fontWeight: 400, opacity: 0.65 }}>
+                              Chưa có
+                            </span>
                           )}
-                        </dd>
-                      </div>
-                      <Row label="Hoạt chất chính" isEmphasized>
-                        {data.hoat_chat_chinh}
-                      </Row>
-                      <Row label="Hàm lượng / Nồng độ">{data.ham_luong}</Row>
-                      <Row label="Dạng bào chế">{data.dang_bao_che}</Row>
-                      <Row label="Phân loại">
-                        {data.phan_loai_thuoc_enum === 'ETC'
-                          ? 'Thuốc kê đơn (ETC)'
-                          : data.phan_loai_thuoc_enum === 'OTC'
-                          ? 'Thuốc không kê đơn (OTC)'
-                          : data.phan_loai_thuoc_enum}
-                      </Row>
-                      <Row label="Quy cách đóng gói">
-                        {details.packaging_spec || data.dong_goi}
-                      </Row>
-                    </>
-                  )}
-                </dl>
+                        </span>
+                        {data.so_dang_ky && (
+                          <button
+                            type="button"
+                            className="ud-copy"
+                            onClick={handleCopySdk}
+                            title="Sao chép số đăng ký"
+                            aria-label="Sao chép số đăng ký"
+                          >
+                            {copied ? (
+                              <>
+                                <Check />
+                                <span>Đã chép</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy />
+                                <span>Sao chép</span>
+                              </>
+                            )}
+                          </button>
+                        )}
+                      </dd>
+                    </div>
+                    <Row label="Hoạt chất chính" isEmphasized>
+                      {data.hoat_chat_chinh}
+                    </Row>
+                    <Row label="Hàm lượng">{data.ham_luong}</Row>
+                    <Row label="Dạng bào chế">{data.dang_bao_che}</Row>
+                    <Row label="Đường dùng">{data.duong_dung}</Row>
+                    <Row label="Phân loại">
+                      {formatPhanLoai(data.phan_loai_thuoc_enum ?? data.phan_loai)}
+                    </Row>
+                    <Row label="Quy cách đóng gói">
+                      {details.packaging_spec || data.dong_goi}
+                    </Row>
+                    <Row label="Tiêu chuẩn chất lượng">
+                      {formatTieuChuan(data.tieu_chuan)}
+                    </Row>
+                    <Row label="Tuổi thọ / Hạn dùng">{data.tuoi_tho}</Row>
+                  </dl>
+                )}
               </section>
 
-              {/* Khối 2: Cơ sở & Sản xuất */}
+              {/* Khối 2: Doanh nghiệp & Sản xuất */}
               <section className="ud-section">
-                <h3>Cơ sở & Sản xuất</h3>
-                <dl className="ud-list">
-                  {isEditing ? (
-                    <>
-                      <FormRow label="Cơ sở sản xuất">
-                        <input
-                          type="text"
-                          value={editForm.cong_ty_san_xuat}
-                          onChange={(e) => setEditForm({ ...editForm, cong_ty_san_xuat: e.target.value })}
-                          style={inputStyle}
-                        />
-                      </FormRow>
-
-                      <FormRow label="Nước sản xuất">
-                        <input
-                          type="text"
-                          value={editForm.nuoc_san_xuat}
-                          onChange={(e) => setEditForm({ ...editForm, nuoc_san_xuat: e.target.value })}
-                          style={inputStyle}
-                        />
-                      </FormRow>
-
-                      <FormRow label="Cơ sở đăng ký">
-                        <input
-                          type="text"
-                          value={editForm.cong_ty_dang_ky}
-                          onChange={(e) => setEditForm({ ...editForm, cong_ty_dang_ky: e.target.value })}
-                          style={inputStyle}
-                        />
-                      </FormRow>
-
-                      <FormRow label="Nước đăng ký">
-                        <input
-                          type="text"
-                          value={editForm.nuoc_dang_ky}
-                          onChange={(e) => setEditForm({ ...editForm, nuoc_dang_ky: e.target.value })}
-                          style={inputStyle}
-                        />
-                      </FormRow>
-                    </>
-                  ) : (
-                    <>
-                      <Row label="Cơ sở sản xuất">{data.cong_ty_san_xuat}</Row>
-                      <Row label="Nước sản xuất">{data.nuoc_san_xuat}</Row>
-                      <Row label="Cơ sở đăng ký">{data.cong_ty_dang_ky}</Row>
-                      <Row label="Nước đăng ký">{data.nuoc_dang_ky}</Row>
-                    </>
-                  )}
-                </dl>
+                <h3>Doanh nghiệp & Sản xuất</h3>
+                {isEditing ? (
+                  <dl className="ud-list">
+                    <FormRow label="Cơ sở sản xuất">
+                      <input
+                        type="text"
+                        value={editForm.cong_ty_san_xuat}
+                        onChange={(e) => setEditForm({ ...editForm, cong_ty_san_xuat: e.target.value })}
+                        style={inputStyle}
+                      />
+                    </FormRow>
+                    <FormRow label="Địa chỉ sản xuất">
+                      <input
+                        type="text"
+                        value={editForm.dia_chi_san_xuat}
+                        onChange={(e) => setEditForm({ ...editForm, dia_chi_san_xuat: e.target.value })}
+                        style={inputStyle}
+                      />
+                    </FormRow>
+                    <FormRow label="Nước sản xuất">
+                      <input
+                        type="text"
+                        value={editForm.nuoc_san_xuat}
+                        onChange={(e) => setEditForm({ ...editForm, nuoc_san_xuat: e.target.value })}
+                        style={inputStyle}
+                      />
+                    </FormRow>
+                    <FormRow label="Cơ sở đăng ký">
+                      <input
+                        type="text"
+                        value={editForm.cong_ty_dang_ky}
+                        onChange={(e) => setEditForm({ ...editForm, cong_ty_dang_ky: e.target.value })}
+                        style={inputStyle}
+                      />
+                    </FormRow>
+                    <FormRow label="Địa chỉ đăng ký">
+                      <input
+                        type="text"
+                        value={editForm.dia_chi_dang_ky}
+                        onChange={(e) => setEditForm({ ...editForm, dia_chi_dang_ky: e.target.value })}
+                        style={inputStyle}
+                      />
+                    </FormRow>
+                    <FormRow label="Nước đăng ký">
+                      <input
+                        type="text"
+                        value={editForm.nuoc_dang_ky}
+                        onChange={(e) => setEditForm({ ...editForm, nuoc_dang_ky: e.target.value })}
+                        style={inputStyle}
+                      />
+                    </FormRow>
+                  </dl>
+                ) : (
+                  <dl className="ud-list">
+                    <Row label="Cơ sở sản xuất">{data.cong_ty_san_xuat}</Row>
+                    <Row label="Địa chỉ sản xuất">{data.dia_chi_san_xuat}</Row>
+                    <Row label="Nước sản xuất">{data.nuoc_san_xuat}</Row>
+                    <Row label="Cơ sở đăng ký">{data.cong_ty_dang_ky}</Row>
+                    <Row label="Địa chỉ đăng ký">{data.dia_chi_dang_ky}</Row>
+                    <Row label="Nước đăng ký">{data.nuoc_dang_ky}</Row>
+                  </dl>
+                )}
               </section>
 
-              {/* Khối 3: Hiệu lực pháp lý (Gom thành 1 khối theo yêu cầu) */}
+              {/* Khối 3: Pháp lý & Quyết định cấp phép */}
               <section className="ud-section">
-                <h3>Hiệu lực pháp lý</h3>
-                <dl className="ud-list">
-                  {isEditing ? (
-                    <>
-                      <FormRow label="Ngày cấp SĐK">
-                        <input
-                          type="date"
-                          value={editForm.ngay_cap_so_dang_ky}
-                          onChange={(e) => setEditForm({ ...editForm, ngay_cap_so_dang_ky: e.target.value })}
-                          style={inputStyle}
-                        />
-                      </FormRow>
+                <h3>Pháp lý & Quyết định cấp phép</h3>
+                {isEditing ? (
+                  <dl className="ud-list">
+                    <FormRow label="Hạn hiệu lực SĐK">
+                      <input
+                        type="date"
+                        value={editForm.ngay_het_han_so_dang_ky}
+                        onChange={(e) => setEditForm({ ...editForm, ngay_het_han_so_dang_ky: e.target.value })}
+                        style={inputStyle}
+                      />
+                    </FormRow>
+                    <FormRow label="Ngày cấp SĐK">
+                      <input
+                        type="date"
+                        value={editForm.ngay_cap_so_dang_ky}
+                        onChange={(e) => setEditForm({ ...editForm, ngay_cap_so_dang_ky: e.target.value })}
+                        style={inputStyle}
+                      />
+                    </FormRow>
+                    <FormRow label="Số quyết định">
+                      <input
+                        type="text"
+                        value={editForm.so_quyet_dinh}
+                        onChange={(e) => setEditForm({ ...editForm, so_quyet_dinh: e.target.value })}
+                        style={inputStyle}
+                      />
+                    </FormRow>
+                    <FormRow label="Đợt cấp">
+                      <input
+                        type="text"
+                        value={editForm.dot_cap}
+                        onChange={(e) => setEditForm({ ...editForm, dot_cap: e.target.value })}
+                        style={inputStyle}
+                      />
+                    </FormRow>
+                    <FormRow label="Số đăng ký cũ">
+                      <input
+                        type="text"
+                        value={editForm.so_dang_ky_cu}
+                        onChange={(e) => setEditForm({ ...editForm, so_dang_ky_cu: e.target.value })}
+                        style={inputStyle}
+                      />
+                    </FormRow>
+                    <FormRow label="Ghi chú quản lý">
+                      <input
+                        type="text"
+                        value={editForm.ghi_chu}
+                        onChange={(e) => setEditForm({ ...editForm, ghi_chu: e.target.value })}
+                        style={inputStyle}
+                      />
+                    </FormRow>
+                  </dl>
+                ) : (
+                  <dl className="ud-list">
+                    <Row label="Hạn hiệu lực SĐK">
+                      {renderExpiryBadge(ngayHetHan, isHetHan)}
+                    </Row>
+                    <Row label="Ngày cấp SĐK">{formatDateOnly(data.ngay_cap_so_dang_ky)}</Row>
+                    <Row label="Số quyết định">{data.so_quyet_dinh}</Row>
+                    <Row label="Đợt cấp">{data.dot_cap}</Row>
+                    <Row label="Số đăng ký cũ">{data.so_dang_ky_cu}</Row>
+                    <Row label="Ghi chú quản lý">{data.ghi_chu}</Row>
+                  </dl>
+                )}
+              </section>
 
-                      <FormRow label="Hạn hiệu lực SĐK">
-                        <input
-                          type="date"
-                          value={editForm.ngay_het_han_so_dang_ky}
-                          onChange={(e) => setEditForm({ ...editForm, ngay_het_han_so_dang_ky: e.target.value })}
-                          style={inputStyle}
-                        />
-                      </FormRow>
-
-                      <Row label="Tình trạng rút giấy phép">
-                        {isDaRut ? (
-                          <span style={{ color: '#b91c1c' }}>Đã bị rút giấy phép lưu hành</span>
-                        ) : (
-                          'Chưa bị rút'
-                        )}
+              {/* Khối 4: Lịch sử gia hạn SĐK */}
+              <section className="ud-section">
+                <h3>Lịch sử gia hạn SĐK</h3>
+                {isEditing ? (
+                  <dl className="ud-list">
+                    <FormRow label="Mã hồ sơ gia hạn">
+                      <input
+                        type="text"
+                        value={editForm.ma_so_ho_so_gia_han}
+                        onChange={(e) => setEditForm({ ...editForm, ma_so_ho_so_gia_han: e.target.value })}
+                        style={inputStyle}
+                      />
+                    </FormRow>
+                    <FormRow label="Ngày nộp hồ sơ">
+                      <input
+                        type="date"
+                        value={editForm.ngay_tiep_nhan_hs_gia_han}
+                        onChange={(e) => setEditForm({ ...editForm, ngay_tiep_nhan_hs_gia_han: e.target.value })}
+                        style={inputStyle}
+                      />
+                    </FormRow>
+                    <FormRow label="Ngày duyệt gia hạn">
+                      <input
+                        type="date"
+                        value={editForm.ngay_gia_han_so_dang_ky}
+                        onChange={(e) => setEditForm({ ...editForm, ngay_gia_han_so_dang_ky: e.target.value })}
+                        style={inputStyle}
+                      />
+                    </FormRow>
+                  </dl>
+                ) : (
+                  <dl className="ud-list">
+                    <Row label="Mã hồ sơ gia hạn">{data.ma_so_ho_so_gia_han}</Row>
+                    <Row label="Tiến trình gia hạn">
+                      {data.ngay_tiep_nhan_hs_gia_han || data.ngay_gia_han_so_dang_ky ? (
+                        <span style={{ fontWeight: 400, color: 'var(--ink)' }}>
+                          {data.ngay_tiep_nhan_hs_gia_han
+                            ? `Nộp hồ sơ ${formatDateOnly(data.ngay_tiep_nhan_hs_gia_han)}`
+                            : 'Chưa rõ ngày nộp'}
+                          {' → '}
+                          {data.ngay_gia_han_so_dang_ky
+                            ? `Gia hạn ${formatDateOnly(data.ngay_gia_han_so_dang_ky)}`
+                            : data.ngay_cap_so_dang_ky
+                            ? `Cấp SĐK mới ${formatDateOnly(data.ngay_cap_so_dang_ky)}`
+                            : 'Đang xử lý'}
+                        </span>
+                      ) : null}
+                    </Row>
+                    {data.ngay_gia_han_so_dang_ky && (
+                      <Row label="Ngày duyệt gia hạn">
+                        {formatDateOnly(data.ngay_gia_han_so_dang_ky)}
                       </Row>
-                    </>
-                  ) : (
-                    <>
-                      <Row label="Ngày cấp SĐK">{formatDateOnly(data.ngay_cap_so_dang_ky)}</Row>
-
-                      <Row label="Hạn hiệu lực SĐK">
-                        {isHetHan && ngayHetHan ? (
-                          <span
-                            style={{
-                              display: 'inline-block',
-                              padding: '2px 8px',
-                              borderRadius: 4,
-                              background: '#fee2e2',
-                              color: '#b91c1c',
-                              fontSize: 12,
-                            }}
-                          >
-                            Đã hết hạn ngày {formatDateOnly(ngayHetHan)}
-                          </span>
-                        ) : (
-                          formatDateOnly(data.ngay_het_han_so_dang_ky)
-                        )}
-                      </Row>
-
-                      <Row label="Tình trạng rút giấy phép">
-                        {isDaRut ? (
-                          <span
-                            style={{
-                              display: 'inline-block',
-                              padding: '2px 8px',
-                              borderRadius: 4,
-                              background: '#fee2e2',
-                              color: '#b91c1c',
-                              fontSize: 12,
-                            }}
-                          >
-                            Đã bị rút giấy phép lưu hành
-                          </span>
-                        ) : (
-                          'Chưa bị rút'
-                        )}
-                      </Row>
-                    </>
-                  )}
-                </dl>
+                    )}
+                  </dl>
+                )}
               </section>
             </div>
           )}
 
           {/* ════ TAB 2: HƯỚNG DẪN & DƯỢC LÝ ════ */}
           {activeTab === 'details' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+            <div key="tab-details" className="pm-tab-panel" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
               {/* Chỉ định */}
               <section className="ud-section">
                 <h3>Chỉ định điều trị</h3>
@@ -864,9 +1073,37 @@ export default function DrugDetailModal({
                 )}
               </section>
 
+              {/* Cách dùng & Thao tác sử dụng */}
+              <section className="ud-section">
+                <h3>Cách dùng & Đường đưa thuốc</h3>
+                {isEditing ? (
+                  <textarea
+                    rows={3}
+                    placeholder="Hướng dẫn chi tiết cách uống, tiêm truyền, pha thuốc hoặc thời điểm dùng..."
+                    value={editForm.administration_instructions}
+                    onChange={(e) => setEditForm({ ...editForm, administration_instructions: e.target.value })}
+                    style={textareaStyle}
+                  />
+                ) : (
+                  <div
+                    style={{
+                      padding: '10px 12px',
+                      background: '#f9fafb',
+                      borderRadius: 6,
+                      fontSize: 13,
+                      lineHeight: 1.5,
+                      border: '1px solid var(--line)',
+                      color: details.administration_instructions ? 'var(--ink)' : 'var(--muted)',
+                    }}
+                  >
+                    {details.administration_instructions || 'Chưa có'}
+                  </div>
+                )}
+              </section>
+
               {/* Liều dùng */}
               <section className="ud-section">
-                <h3>Liều lượng & Hướng dẫn sử dụng</h3>
+                <h3>Liều lượng khuyến cáo</h3>
                 {isEditing ? (
                   <textarea
                     rows={3}
@@ -1049,7 +1286,7 @@ export default function DrugDetailModal({
 
           {/* ════ TAB 3: CHUYÊN LUẬN LÂM SÀNG ════ */}
           {activeTab === 'monograph' && (
-            <div>
+            <div key="tab-monograph" className="pm-tab-panel">
               {monograph ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                   <section className="ud-section">

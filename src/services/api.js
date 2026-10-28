@@ -177,13 +177,16 @@ export const updateAdminReport = (id, data = {}) => {
 }
 
 // ──────────────────────────────────────────
-// Quản lý Dữ liệu Thuốc & Dược thư (Drug Data Management)
-// ──────────────────────────────────────────
 export const getAdminDrugs = (params = {}) => {
   const query = { ...params }
   if (query.isActive === 'ALL' || query.isActive === '') delete query.isActive
+  if (query.status === 'ALL' || query.status === '') delete query.status
+  if (query.type === 'ALL' || query.type === '') delete query.type
+  if (query.phanLoaiThuoc === 'ALL' || query.phanLoaiThuoc === '') delete query.phanLoaiThuoc
   return api.get('/admin/drugs', { params: clean(query) })
 }
+
+export const getAdminDrugStats = () => api.get('/admin/drugs/stats')
 
 export const getAdminDrugDetail = (id) => api.get(`/admin/drugs/${id}`)
 
