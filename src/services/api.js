@@ -50,7 +50,8 @@ api.interceptors.response.use(
 // ──────────────────────────────────────────
 // Dashboard & Pharmacist Applications
 // ──────────────────────────────────────────
-export const getDashboardStats = () => api.get('/admin/dashboard/stats')
+export const getDashboard = () => api.get('/admin/dashboard')
+export const getDashboardStats = getDashboard
 
 export const getPharmacistApplications = async (params = {}) => {
   // If status is ALL or empty, backend defaultValue is PENDING, so we fetch all statuses in parallel
