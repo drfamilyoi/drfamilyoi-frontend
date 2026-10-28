@@ -8,6 +8,7 @@ import {
 } from 'lucide-react'
 import {
   getAdminDrugs,
+  getAdminDrugStats,
   setAdminDrugActive,
   downloadDrugImportTemplate,
 } from '../services/api'
@@ -38,7 +39,6 @@ const SEED_DRUGS = [
     phan_loai_thuoc_enum: 'OTC',
     is_active: true,
     is_het_han: false,
-    is_da_rut_so_dang_ky: false,
     ngay_cap_so_dang_ky: '2017-09-15',
     ngay_het_han_so_dang_ky: '2027-09-15',
     created_at: '2025-01-10T08:00:00Z',
@@ -67,7 +67,6 @@ const SEED_DRUGS = [
     phan_loai_thuoc_enum: 'ETC',
     is_active: true,
     is_het_han: false,
-    is_da_rut_so_dang_ky: false,
     ngay_cap_so_dang_ky: '2019-04-12',
     ngay_het_han_so_dang_ky: '2029-04-12',
     created_at: '2025-01-15T09:30:00Z',
@@ -96,7 +95,6 @@ const SEED_DRUGS = [
     phan_loai_thuoc_enum: 'OTC',
     is_active: true,
     is_het_han: false,
-    is_da_rut_so_dang_ky: false,
     ngay_cap_so_dang_ky: '2018-06-20',
     ngay_het_han_so_dang_ky: '2028-06-20',
     created_at: '2025-02-01T10:15:00Z',
@@ -125,7 +123,6 @@ const SEED_DRUGS = [
     phan_loai_thuoc_enum: 'ETC',
     is_active: false,
     is_het_han: false,
-    is_da_rut_so_dang_ky: false,
     ngay_cap_so_dang_ky: '2018-11-05',
     ngay_het_han_so_dang_ky: '2028-11-05',
     created_at: '2025-02-10T14:20:00Z',
@@ -154,7 +151,6 @@ const SEED_DRUGS = [
     phan_loai_thuoc_enum: 'ETC',
     is_active: true,
     is_het_han: true,
-    is_da_rut_so_dang_ky: false,
     ngay_cap_so_dang_ky: '2016-01-20',
     ngay_het_han_so_dang_ky: '2024-01-20',
     created_at: '2025-02-25T11:00:00Z',
@@ -183,7 +179,6 @@ const SEED_DRUGS = [
     phan_loai_thuoc_enum: 'ETC',
     is_active: false,
     is_het_han: true,
-    is_da_rut_so_dang_ky: true,
     ngay_cap_so_dang_ky: '2013-05-10',
     ngay_het_han_so_dang_ky: '2023-05-10',
     created_at: '2025-03-01T08:45:00Z',
@@ -221,10 +216,8 @@ function calculateStats(list) {
   const total = arr.length
   const active = arr.filter((d) => Boolean(d && (d.is_active ?? d.isActive))).length
   const inactive = arr.filter((d) => Boolean(d && (d.is_active === false || d.isActive === false))).length
-  const expiredOrWithdrawn = arr.filter(
-    (d) => Boolean(d && (d.is_het_han || d.is_da_rut_so_dang_ky))
-  ).length
-  return { total, active, inactive, expired_or_withdrawn: expiredOrWithdrawn }
+  const expired = arr.filter((d) => Boolean(d && d.is_het_han)).length
+  return { total, active, inactive, expired, expired_or_withdrawn: expired }
 }
 
 export default function DrugManagement() {
@@ -233,12 +226,18 @@ export default function DrugManagement() {
   const [error, setError] = useState(null)
   const [toast, setToast] = useState(null)
 
-  // 4 Thẻ chỉ số tổng quan hệ thống (cố định, không đổi theo từ khóa tìm kiếm)
-  const [stats, setStats] = useState(() => calculateStats(SEED_DRUGS))
+  // 3 Thẻ chỉ số tổng quan hệ thống (lấy trực tiếp từ API statsRes)
+  const [stats, setStats] = useState({
+    total: 0,
+    active: 0,
+    inactive: 0,
+    expired: 0,
+    expired_or_withdrawn: 0,
+  })
 
   // Filters & Search
   const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState('ALL') // 'ALL' | 'ACTIVE' | 'INACTIVE' | 'EXPIRED' | 'WITHDRAWN'
+  const [statusFilter, setStatusFilter] = useState('ALL') // 'ALL' | 'ACTIVE' | 'INACTIVE' | 'EXPIRED'
   const [typeFilter, setTypeFilter] = useState('ALL') // 'ALL' | 'ETC' | 'OTC'
 
   // Pagination
@@ -257,7 +256,7 @@ export default function DrugManagement() {
   // Request ID để loại bỏ triệt để xung đột Race Condition khi gõ/xóa tìm kiếm
   const requestIdRef = useRef(0)
 
-  // Fetch Drugs from Server
+  // Fetch Drugs & Stats song song từ Server
   const fetchDrugs = useCallback(
     async (currentPage = 1, currentSize = 20, searchOverride = undefined) => {
       const activeSearch = searchOverride !== undefined ? searchOverride : search
@@ -278,46 +277,59 @@ export default function DrugManagement() {
           params.isActive = true
         } else if (statusFilter === 'INACTIVE') {
           params.isActive = false
+        } else if (statusFilter === 'EXPIRED') {
+          params.isHetHan = true
         }
 
-        const res = await getAdminDrugs(params)
+        // Map classification filter to backend params
+        if (typeFilter !== 'ALL') {
+          params.phanLoaiThuoc = typeFilter
+        }
+
+        // Gọi song song với API danh sách thuốc
+        const [drugsRes, statsRes] = await Promise.all([
+          getAdminDrugs(params),
+          getAdminDrugStats().catch((err) => {
+            console.warn('[DrugManagement] Không thể tải stats:', err)
+            return null
+          }),
+        ])
+
         // Nếu có request mới hơn đang chạy, bỏ qua kết quả cũ này
         if (currentReqId !== requestIdRef.current) return
 
-        const rawList = ensureArray(res?.items || res?.content || res?.data || res)
-        const totalItems = Number(res?.total_items ?? res?.totalElements ?? rawList.length) || rawList.length
-        const totalPages = Number(res?.total_pages ?? res?.totalPages ?? Math.max(1, Math.ceil(totalItems / currentSize))) || 1
+        const rawList = ensureArray(drugsRes?.items || drugsRes?.content || drugsRes?.data || drugsRes)
+        const totalItems = Number(drugsRes?.total_items ?? drugsRes?.totalElements ?? rawList.length) || 0
+        const totalPages = Number(drugsRes?.total_pages ?? drugsRes?.totalPages ?? Math.max(1, Math.ceil(totalItems / currentSize))) || 1
 
-        // Client-side filter fallback for specific criteria (EXPIRED, WITHDRAWN, ETC, OTC)
-        let filteredItems = rawList
-        if (statusFilter === 'EXPIRED') {
-          filteredItems = filteredItems.filter((d) => Boolean(d?.is_het_han))
-        } else if (statusFilter === 'WITHDRAWN') {
-          filteredItems = filteredItems.filter((d) => Boolean(d?.is_da_rut_so_dang_ky))
-        }
-
-        if (typeFilter !== 'ALL') {
-          filteredItems = filteredItems.filter(
-            (d) => String(d?.phan_loai_thuoc_enum || '').toUpperCase() === typeFilter
-          )
-        }
-
-        setDrugs(filteredItems)
+        // Dữ liệu đã được lọc và phân trang từ server, gán trực tiếp vào bảng và pagination
+        setDrugs(rawList)
         setPagination({
-          page: Number(res?.page) || currentPage,
-          size: Number(res?.size) || currentSize,
+          page: Number(drugsRes?.page) || currentPage,
+          size: Number(drugsRes?.size) || currentSize,
           totalItems,
           totalPages,
         })
 
-        // Chỉ cập nhật 4 ô card tổng quan khi đang xem toàn bộ danh mục (không search và không lọc)
-        if (!queryTerm && statusFilter === 'ALL' && typeFilter === 'ALL') {
+        // Sử dụng trực tiếp dữ liệu từ statsRes để render các thẻ Card:
+        // Card 1: statsRes.total
+        // Card 2: statsRes.active (tỷ lệ: (statsRes.active / statsRes.total) * 100)
+        // Card 3: statsRes.expired (hoặc statsRes.expired_or_withdrawn)
+        if (statsRes) {
+          const s = statsRes?.data || statsRes
+          const expiredVal = Number(s.expired ?? s.expired_or_withdrawn) || 0
           setStats({
-            total: totalItems,
-            active: rawList.filter((d) => Boolean(d && (d.is_active ?? d.isActive))).length,
-            inactive: rawList.filter((d) => Boolean(d && (d.is_active === false || d.isActive === false))).length,
-            expired_or_withdrawn: rawList.filter((d) => Boolean(d && (d.is_het_han || d.is_da_rut_so_dang_ky))).length,
+            total: Number(s.total) || totalItems,
+            active: Number(s.active) || 0,
+            inactive: Number(s.inactive) || 0,
+            expired: expiredVal,
+            expired_or_withdrawn: expiredVal,
           })
+        } else {
+          setStats((prev) => ({
+            ...prev,
+            total: totalItems || prev.total,
+          }))
         }
       } catch (err) {
         if (currentReqId !== requestIdRef.current) return
@@ -343,8 +355,6 @@ export default function DrugManagement() {
           filteredSeed = filteredSeed.filter((d) => !d?.is_active)
         } else if (statusFilter === 'EXPIRED') {
           filteredSeed = filteredSeed.filter((d) => Boolean(d?.is_het_han))
-        } else if (statusFilter === 'WITHDRAWN') {
-          filteredSeed = filteredSeed.filter((d) => Boolean(d?.is_da_rut_so_dang_ky))
         }
 
         if (typeFilter !== 'ALL') {
@@ -360,10 +370,6 @@ export default function DrugManagement() {
           totalItems: filteredSeed.length,
           totalPages: 1,
         })
-
-        if (!queryTerm && statusFilter === 'ALL' && typeFilter === 'ALL') {
-          setStats(calculateStats(SEED_DRUGS))
-        }
       } finally {
         if (currentReqId === requestIdRef.current) {
           setLoading(false)
@@ -373,6 +379,7 @@ export default function DrugManagement() {
     [search, statusFilter, typeFilter]
   )
 
+  // Tải danh sách thuốc và stats khi mount hoặc thay đổi filter/search
   useEffect(() => {
     fetchDrugs(1, pagination.size)
   }, [search, statusFilter, typeFilter])
@@ -390,12 +397,8 @@ export default function DrugManagement() {
           return id === drugId ? { ...d, is_active: nextActive } : d
         })
       )
-      // Cập nhật thẻ chỉ số tổng quan
-      setStats((prev) => ({
-        ...prev,
-        active: nextActive ? prev.active + 1 : Math.max(0, prev.active - 1),
-        inactive: nextActive ? Math.max(0, prev.inactive - 1) : prev.inactive + 1,
-      }))
+      // Cập nhật lại chỉ số tổng quan và danh sách từ backend
+      fetchDrugs(pagination.page, pagination.size)
       setToast(
         `Đã ${nextActive ? 'kích hoạt lưu hành' : 'tạm ngưng'} thuốc "${getShortDrugName(drug.ten_thuoc)}" thành công.`
       )
@@ -434,6 +437,7 @@ export default function DrugManagement() {
         return id === updatedId ? { ...d, ...updated } : d
       })
     )
+    fetchDrugs(pagination.page, pagination.size)
     setToast(`Đã lưu thay đổi cho thuốc "${getShortDrugName(updated.ten_thuoc)}"`)
   }
 
@@ -512,9 +516,15 @@ export default function DrugManagement() {
         searchTerm={search}
         onSearchChange={(val) => setSearch(val)}
         statusFilter={statusFilter}
-        onStatusFilterChange={(val) => setStatusFilter(val)}
+        onStatusFilterChange={(val) => {
+          setStatusFilter(val)
+          setPagination((prev) => ({ ...prev, page: 1 }))
+        }}
         typeFilter={typeFilter}
-        onTypeFilterChange={(val) => setTypeFilter(val)}
+        onTypeFilterChange={(val) => {
+          setTypeFilter(val)
+          setPagination((prev) => ({ ...prev, page: 1 }))
+        }}
         pagination={pagination}
         onPageChange={(newPage) => {
           setPagination((prev) => ({ ...prev, page: newPage }))
