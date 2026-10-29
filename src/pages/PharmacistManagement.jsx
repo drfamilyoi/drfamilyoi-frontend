@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { RefreshCcw } from 'lucide-react'
 import {
   activatePharmacist,
@@ -15,6 +16,7 @@ import PharmacistDetailModal from '../components/pharmacist-mgmt/PharmacistDetai
  * Trang Quản lý dược sĩ: hiển thị danh sách dược sĩ, theo dõi trực tuyến và thực hiện đình chỉ / kích hoạt.
  */
 export default function PharmacistManagement() {
+  const location = useLocation()
   const [pharmacists, setPharmacists] = useState([])
   const [stats, setStats] = useState({
     total_verified: 0,
@@ -36,11 +38,27 @@ export default function PharmacistManagement() {
     submitting: false,
   })
 
-  // Modal xem chi tiết hồ sơ & ảnh file
-  const [detailModal, setDetailModal] = useState({
-    open: false,
-    pharmacist: null,
+  // Modal xem chi tiết hồ sơ & ảnh file — tự động mở nếu điều hướng từ Dashboard qua
+  const [detailModal, setDetailModal] = useState(() => {
+    const openItem = location.state?.openItem
+    const openId = location.state?.openId
+    if (openItem || openId) {
+      return {
+        open: true,
+        pharmacist: openItem || { id: openId, user_id: openId },
+      }
+    }
+    return {
+      open: false,
+      pharmacist: null,
+    }
   })
+
+  useEffect(() => {
+    if (location.state?.openId || location.state?.openItem) {
+      window.history.replaceState({}, '')
+    }
+  }, [location.state])
 
   // Tải danh sách dược sĩ và thống kê trực tiếp từ API backend
   const loadPharmacists = async () => {

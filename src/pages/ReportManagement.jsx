@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useLocation } from 'react-router-dom'
 import { RefreshCcw } from 'lucide-react'
 import { getAdminReports } from '../services/api'
 import ReportStats from '../components/report-mgmt/ReportStats'
@@ -141,6 +142,7 @@ function sortReportsLilo(list = []) {
  * 3 thẻ thống kê chỉ số rõ ràng, lọc nhanh, không lặp lại ý nghĩa.
  */
 export default function ReportManagement() {
+  const location = useLocation()
   const [reports, setReports] = useState([])
   const [allRawReports, setAllRawReports] = useState([])
   const [pagination, setPagination] = useState({ page: 0, totalPages: 1, totalItems: 0, size: 10 })
@@ -148,7 +150,20 @@ export default function ReportManagement() {
 
   const [loading, setLoading] = useState(true)
   const [toast, setToast] = useState(null)
-  const [selectedReport, setSelectedReport] = useState(null)
+  const [selectedReport, setSelectedReport] = useState(() => {
+    const openItem = location.state?.openItem
+    const openId = location.state?.openId
+    if (openItem || openId) {
+      return openItem || { id: openId, status: 'OPEN' }
+    }
+    return null
+  })
+
+  useEffect(() => {
+    if (location.state?.openId || location.state?.openItem) {
+      window.history.replaceState({}, '')
+    }
+  }, [location.state])
 
   // Auto dismiss toast sau 4 giây
   useEffect(() => {

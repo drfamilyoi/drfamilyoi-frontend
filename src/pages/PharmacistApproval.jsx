@@ -1,14 +1,19 @@
 import { useEffect, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import {
+  activatePharmacist,
   getPharmacistApplications,
   reviewPharmacistApplication,
   requestChangesPharmacistApplication,
+  suspendPharmacist,
 } from '../services/api'
 import ApprovalHeader from '../components/pharmacist/ApprovalHeader'
 import ApprovalQueue from '../components/pharmacist/ApprovalQueue'
 import ApprovalDetail from '../components/pharmacist/ApprovalDetail'
 import DocumentModal from '../components/pharmacist/DocumentModal'
 import ReviewModal from '../components/pharmacist/ReviewModal'
+import PharmacistDetailModal from '../components/pharmacist-mgmt/PharmacistDetailModal'
+import PharmacistActionModal from '../components/pharmacist-mgmt/PharmacistActionModal'
 import {
   getDocumentSignedUrl,
   getAppEmail,
@@ -18,15 +23,43 @@ import {
 } from '../components/pharmacist/approvalUtils'
 
 export default function PharmacistApproval() {
+  const location = useLocation()
+  const [targetOpenId] = useState(() => location.state?.openId || null)
   const [allApps, setAllApps] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [toast, setToast] = useState(null)
   const [filter, setFilter] = useState('ALL')
   const [search, setSearch] = useState('')
-  const [selected, setSelected] = useState(null)
+  const [selected, setSelected] = useState(() => location.state?.openItem || null)
   const [previewDoc, setPreviewDoc] = useState(null)
   const [loadingDoc, setLoadingDoc] = useState(false)
+
+  // Modal chi tiết hồ sơ khi chuyển từ Dashboard sang
+  const [detailModal, setDetailModal] = useState(() => {
+    const openItem = location.state?.openItem
+    const openId = location.state?.openId
+    if (openItem || openId) {
+      return {
+        open: true,
+        pharmacist: openItem || { id: openId, user_id: openId },
+      }
+    }
+    return { open: false, pharmacist: null }
+  })
+  const [actionModal, setActionModal] = useState({
+    open: false,
+    type: 'suspend',
+    pharmacist: null,
+    defaultReason: '',
+    submitting: false,
+  })
+
+  useEffect(() => {
+    if (location.state?.openId || location.state?.openItem) {
+      window.history.replaceState({}, '')
+    }
+  }, [location.state])
 
   // Review confirmation modal state
   const [reviewModal, setReviewModal] = useState({
@@ -69,8 +102,19 @@ export default function PharmacistApproval() {
       setAllApps(list)
       if (list.length > 0) {
         setSelected((prev) => {
+          if (targetOpenId) {
+            const matchedTarget = list.find(
+              (a) =>
+                String(a.id) === String(targetOpenId) ||
+                String(a.user_id) === String(targetOpenId) ||
+                String(a.users?.id) === String(targetOpenId)
+            )
+            if (matchedTarget) return matchedTarget
+          }
           if (!prev) return list[0]
-          const found = list.find((a) => a.id === prev.id)
+          const found = list.find(
+            (a) => a.id === prev.id || (prev.user_id && a.user_id === prev.user_id)
+          )
           return found || list[0]
         })
       } else {
@@ -255,6 +299,57 @@ export default function PharmacistApproval() {
         onChangeNotes={(notes) => setReviewModal((m) => ({ ...m, notes }))}
         onSubmit={handleReviewSubmit}
         onClose={() => setReviewModal((m) => ({ ...m, open: false }))}
+      />
+
+      <PharmacistDetailModal
+        open={detailModal.open}
+        pharmacist={detailModal.pharmacist}
+        onClose={() => setDetailModal({ open: false, pharmacist: null })}
+        onAction={(pharmacist, actionType, defaultReason) => {
+          setActionModal({
+            open: true,
+            type: actionType,
+            pharmacist,
+            defaultReason: defaultReason || '',
+            submitting: false,
+          })
+        }}
+      />
+
+      <PharmacistActionModal
+        open={actionModal.open}
+        type={actionModal.type}
+        pharmacist={actionModal.pharmacist}
+        defaultReason={actionModal.defaultReason}
+        submitting={actionModal.submitting}
+        onConfirm={async (reason) => {
+          const { pharmacist, type } = actionModal
+          if (!pharmacist) return
+          const id = pharmacist.user_id || pharmacist.id
+          const fullName = pharmacist.users?.full_name || pharmacist.fullName || 'Dược sĩ'
+          setActionModal((m) => ({ ...m, submitting: true }))
+          try {
+            if (type === 'suspend') {
+              await suspendPharmacist(id, reason)
+              setToast(`Đã tạm ngưng tài khoản DS. ${fullName}.`)
+            } else {
+              await activatePharmacist(id)
+              setToast(`Đã kích hoạt lại tài khoản DS. ${fullName}.`)
+            }
+            setActionModal({
+              open: false,
+              type: 'suspend',
+              pharmacist: null,
+              defaultReason: '',
+              submitting: false,
+            })
+            fetchApps()
+          } catch (err) {
+            alert(`Thao tác không thành công: ${err.message}`)
+            setActionModal((m) => ({ ...m, submitting: false }))
+          }
+        }}
+        onClose={() => setActionModal((m) => ({ ...m, open: false, defaultReason: '' }))}
       />
     </>
   )

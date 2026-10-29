@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import { useLocation } from 'react-router-dom'
 import {
   Download,
   FileSpreadsheet,
@@ -221,6 +222,7 @@ function calculateStats(list) {
 }
 
 export default function DrugManagement() {
+  const location = useLocation()
   const [drugs, setDrugs] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -248,10 +250,23 @@ export default function DrugManagement() {
     totalPages: 1,
   })
 
-  // Modals
-  const [detailModal, setDetailModal] = useState({ open: false, drug: null })
+  // Modals — tự động mở modal chi tiết nếu điều hướng từ Dashboard qua kèm openId / openItem
+  const [detailModal, setDetailModal] = useState(() => {
+    const openItem = location.state?.openItem
+    const openId = location.state?.openId
+    if (openItem || openId) {
+      return { open: true, drug: openItem || { id: openId } }
+    }
+    return { open: false, drug: null }
+  })
   const [importModalOpen, setImportModalOpen] = useState(false)
   const [downloadingTemplate, setDownloadingTemplate] = useState(false)
+
+  useEffect(() => {
+    if (location.state?.openId || location.state?.openItem) {
+      window.history.replaceState({}, '')
+    }
+  }, [location.state])
 
   // Request ID để loại bỏ triệt để xung đột Race Condition khi gõ/xóa tìm kiếm
   const requestIdRef = useRef(0)
