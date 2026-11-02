@@ -43,7 +43,9 @@ api.interceptors.response.use(
     if (status === 401 || status === 403) {
       console.warn('[API] Auth error – session may have expired')
     }
-    return Promise.reject(new Error(msg || 'Lỗi kết nối'))
+    const error = new Error(msg || 'Lỗi kết nối')
+    error.status = status
+    return Promise.reject(error)
   }
 )
 
@@ -220,5 +222,10 @@ export const importDrugCsv = (file) => {
   })
 }
 
-export default api
+// DFOI-341 · đề nghị đổi giá tư vấn
+export const getFeeChangeRequests = (params = {}) => api.get('/admin/fee-change-requests', { params: clean(params) })
+export const approveFeeChange = (id) => api.post(`/admin/fee-change-requests/${id}/approve`)
+export const rejectFeeChange = (id, reason) => api.post(`/admin/fee-change-requests/${id}/reject`, { reason })
+export const vndText = (n) => (n == null ? '—' : `${Number(n).toLocaleString('vi-VN')} ₫`)
 
+export default api

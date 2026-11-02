@@ -27,7 +27,7 @@ export default function ReviewModal({
     titleText = 'Yêu cầu Dược sĩ bổ sung hồ sơ?'
     buttonText = 'Gửi yêu cầu bổ sung'
     buttonBg = '#b45309'
-    placeholderText = 'Ví dụ: Ảnh chụp mặt sau CCCD bị mờ không rõ số, vui lòng chụp lại rõ nét hơn.'
+    placeholderText = 'Đề nghị giá …₫ vì …'
     isRequired = true
   } else if (isReject) {
     kickerText = 'XÁC NHẬN TỪ CHỐI'
