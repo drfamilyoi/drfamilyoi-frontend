@@ -22,7 +22,7 @@ import {
   UserX,
   X,
 } from 'lucide-react'
-import { getPharmacistApplications, getPharmacistDetail } from '../../services/api'
+import { getFeeChangeRequests, getPharmacistApplications, getPharmacistDetail, vndText } from '../../services/api'
 import { getDocumentSignedUrl } from '../pharmacist/approvalUtils'
 
 export function isExpired(val) {
@@ -116,6 +116,7 @@ export default function PharmacistDetailModal({
   const [confirmActivateOpen, setConfirmActivateOpen] = useState(false)
   const [keepSuspendOpen, setKeepSuspendOpen] = useState(false)
   const [keepSuspendReason, setKeepSuspendReason] = useState('')
+  const [feeHistory, setFeeHistory] = useState([])
 
   useEffect(() => {
     if (!open || !pharmacist) {
@@ -127,6 +128,7 @@ export default function PharmacistDetailModal({
       setConfirmActivateOpen(false)
       setKeepSuspendOpen(false)
       setKeepSuspendReason('')
+      setFeeHistory([])
       setActiveTab('general')
       return
     }
@@ -176,11 +178,22 @@ export default function PharmacistDetailModal({
         }
       }
 
+      // ponytail: client-side filter, add a pharmacistId param to the RPC if the list grows past 100.
+      let approvedFees = []
+      try {
+        const feeRes = await getFeeChangeRequests({ status: 'APPROVED', size: 100 })
+        const feeItems = Array.isArray(feeRes?.items) ? feeRes.items : []
+        approvedFees = feeItems.filter((r) => r.pharmacist?.id === id)
+      } catch (err) {
+        console.warn('[PharmacistDetailModal] getFeeChangeRequests error:', err)
+      }
+
       const mergedProfile = { ...pharmacist, ...fullProfile }
 
       if (isMounted) {
         setDetail(mergedProfile)
         setApplication(matchedApp)
+        setFeeHistory(approvedFees)
         resolveAndSetDocuments(mergedProfile, matchedApp)
         setLoading(false)
       }
@@ -903,6 +916,18 @@ export default function PharmacistDetailModal({
                       <Row label="Kinh nghiệm">
                         {expYears > 0 ? `${expYears} năm kinh nghiệm` : 'Dược sĩ mới tốt nghiệp'}
                       </Row>
+                      <Row label="Giá tư vấn">{vndText(p.consultation_fee_vnd)}</Row>
+                      {feeHistory.length > 0 && (
+                        <Row label="Lịch sử đổi giá">
+                          <ul style={{ margin: 0, paddingLeft: 16 }}>
+                            {feeHistory.map((h) => (
+                              <li key={h.id}>
+                                {formatDateTime(h.reviewedAt)}: {vndText(h.currentFeeVnd)} → {vndText(h.requestedFeeVnd)}
+                              </li>
+                            ))}
+                          </ul>
+                        </Row>
+                      )}
                     </dl>
                   </section>
 

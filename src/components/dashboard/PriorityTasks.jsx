@@ -403,6 +403,35 @@ function buildAttentionGroups({
     })
   }
 
+  const fbFeeChanges = fallbackMap.get('FEE_CHANGE_REQUESTS')
+  if (Array.isArray(fbFeeChanges?.items)) {
+    fbFeeChanges.items.forEach((item, idx) => {
+      if (!item) return
+      const id = String(item.id || `FEE_CHANGE_REQUESTS-${idx}`)
+      if (seenPharmIds.has(id)) return
+      seenPharmIds.add(id)
+      const createdDate = parseTimestamp(item.createdAt)
+      const waitHours =
+        createdDate && refMs > 0 ? Math.floor((refMs - createdDate.getTime()) / 3600000) : 0
+      const isOverdue = waitHours >= 48
+
+      pharmacistItems.push({
+        key: `FEE_CHANGE_REQUESTS-${id}`,
+        id,
+        category: 'PHARMACIST_APPLICATIONS',
+        categoryLabel: 'Đề nghị đổi giá',
+        to: '/pharmacists/suspension?tab=fees',
+        label: item.label || 'Đề nghị đổi giá',
+        statusText: 'Chờ duyệt',
+        statusTone: isOverdue ? 'danger' : 'neutral',
+        isOverdue,
+        timestamp: item.createdAt,
+        isExpiryTime: false,
+        rawItem: item,
+      })
+    })
+  }
+
   // Sắp xếp ưu tiên mục quá hạn (isOverdue) lên đầu, sau đó theo thời gian cũ nhất trước (LILO)
   const sortQueue = (list) =>
     [...list].sort((a, b) => {
