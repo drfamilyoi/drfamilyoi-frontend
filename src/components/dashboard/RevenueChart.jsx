@@ -108,7 +108,7 @@ export function DailySeriesChart({ series, loading, onRetry }) {
               boxHeight: 10,
               usePointStyle: true,
               color: '#182018',
-              font: { size: 12, family: "'Inter', sans-serif" },
+              font: { size: 12, family: "'Be Vietnam Pro', 'Plus Jakarta Sans', sans-serif" },
             },
           },
           tooltip: {
@@ -137,7 +137,7 @@ export function DailySeriesChart({ series, loading, onRetry }) {
             ticks: {
               color: '#6b746a',
               maxTicksLimit: 10,
-              font: { size: 11, family: "'Inter', sans-serif" },
+              font: { size: 11, family: "'Be Vietnam Pro', 'Plus Jakarta Sans', sans-serif" },
             },
             border: { color: '#d8ddd6' },
           },
@@ -149,7 +149,7 @@ export function DailySeriesChart({ series, loading, onRetry }) {
             ticks: {
               color: '#1a391a',
               maxTicksLimit: 5,
-              font: { size: 11, family: "'Inter', sans-serif" },
+              font: { size: 11, family: "'Be Vietnam Pro', 'Plus Jakarta Sans', sans-serif" },
               callback: (v) => fmtCompactVnd(v),
             },
             border: { display: false },
@@ -163,7 +163,7 @@ export function DailySeriesChart({ series, loading, onRetry }) {
               color: '#4c754d',
               maxTicksLimit: 5,
               precision: 0,
-              font: { size: 11, family: "'Inter', sans-serif" },
+              font: { size: 11, family: "'Be Vietnam Pro', 'Plus Jakarta Sans', sans-serif" },
               callback: (v) => `${v}`,
             },
             border: { display: false },
@@ -451,7 +451,7 @@ export function WeekdaySessionsChart({ data, loading, onRetry, dateRangeLabel })
             grid: { display: false },
             ticks: {
               color: '#182018',
-              font: { size: 12, family: "'Inter', sans-serif", weight: '500' },
+              font: { size: 12, family: "'Be Vietnam Pro', 'Plus Jakarta Sans', sans-serif", weight: '500' },
             },
             border: { color: '#d8ddd6' },
           },
@@ -462,7 +462,7 @@ export function WeekdaySessionsChart({ data, loading, onRetry, dateRangeLabel })
               color: '#6b746a',
               precision: 0,
               maxTicksLimit: 5,
-              font: { size: 11, family: "'Inter', sans-serif" },
+              font: { size: 11, family: "'Be Vietnam Pro', 'Plus Jakarta Sans', sans-serif" },
             },
             border: { display: false },
           },

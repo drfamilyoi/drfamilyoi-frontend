@@ -39,6 +39,7 @@ import Payments from './pages/Payments'
 import Payouts from './pages/Payouts'
 import ReportManagement from './pages/ReportManagement'
 import DrugManagement from './pages/DrugManagement'
+import BroadcastNotification from './pages/BroadcastNotification'
 
 // ── Cấu hình danh mục điều hướng ────────────────────────────────
 const navGroups = [
@@ -147,16 +148,7 @@ function Shell({ user, onLogout }) {
               }
             />
             <Route path="/health-tips" element={<DailyHealthTips />} />
-            <Route
-              path="/broadcast"
-              element={
-                <UnderDevelopment
-                  title="Gửi thông báo hệ thống"
-                  description="Phát thông báo đẩy (FCM) đến Bệnh nhân, Người nhà hoặc Dược sĩ."
-                  icon={BellRing}
-                />
-              }
-            />
+            <Route path="/broadcast" element={<BroadcastNotification />} />
             <Route path="*" element={<Navigate to="/dashboard" replace />} />
           </Routes>
         </main>
