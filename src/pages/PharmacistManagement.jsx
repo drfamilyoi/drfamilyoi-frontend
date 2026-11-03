@@ -3,13 +3,18 @@ import { useLocation } from 'react-router-dom'
 import { RefreshCcw } from 'lucide-react'
 import {
   activatePharmacist,
+  approveFeeChange,
+  getFeeChangeRequests,
   getPharmacists,
+  rejectFeeChange,
   suspendPharmacist,
 } from '../services/api'
 import PharmacistStats from '../components/pharmacist-mgmt/PharmacistStats'
 import PharmacistTable from '../components/pharmacist-mgmt/PharmacistTable'
 import PharmacistActionModal from '../components/pharmacist-mgmt/PharmacistActionModal'
 import PharmacistDetailModal from '../components/pharmacist-mgmt/PharmacistDetailModal'
+import FeeChangeTable from '../components/pharmacist-mgmt/FeeChangeTable'
+import FeeChangeModal from '../components/pharmacist-mgmt/FeeChangeModal'
 
 /**
  * PharmacistManagement Page
@@ -17,6 +22,15 @@ import PharmacistDetailModal from '../components/pharmacist-mgmt/PharmacistDetai
  */
 export default function PharmacistManagement() {
   const location = useLocation()
+  const [tab, setTab] = useState(
+    () => (new URLSearchParams(location.search).get('tab') === 'fees' ? 'fees' : 'pharmacists')
+  )
+  const [feeStatus, setFeeStatus] = useState('PENDING')
+  const [fees, setFees] = useState({ items: [], total: 0 })
+  const [pendingFees, setPendingFees] = useState(0)
+  const [feeModal, setFeeModal] = useState({ request: null, mode: null })
+  const [feeBusy, setFeeBusy] = useState(false)
+
   const [pharmacists, setPharmacists] = useState([])
   const [stats, setStats] = useState({
     total_verified: 0,
@@ -40,6 +54,9 @@ export default function PharmacistManagement() {
 
   // Modal xem chi tiết hồ sơ & ảnh file — tự động mở nếu điều hướng từ Dashboard qua
   const [detailModal, setDetailModal] = useState(() => {
+    if (new URLSearchParams(location.search).get('tab') === 'fees') {
+      return { open: false, pharmacist: null }
+    }
     const openItem = location.state?.openItem
     const openId = location.state?.openId
     if (openItem || openId) {
@@ -59,6 +76,35 @@ export default function PharmacistManagement() {
       window.history.replaceState({}, '')
     }
   }, [location.state])
+
+  const loadFees = async () => {
+    try {
+      const [list, pending] = await Promise.all([
+        getFeeChangeRequests({ status: feeStatus, size: 50 }),
+        getFeeChangeRequests({ status: 'PENDING', size: 1 }),
+      ])
+      setFees({ items: list?.items || [], total: list?.total || 0 })
+      setPendingFees(pending?.total || 0)
+    } catch (e) {
+      setToast({ type: 'error', message: e.message || 'Không tải được đề nghị đổi giá' })
+    }
+  }
+  useEffect(() => { loadFees() }, [feeStatus]) // eslint-disable-line react-hooks/exhaustive-deps, react-hooks/set-state-in-effect
+
+  const confirmFee = async (reason) => {
+    setFeeBusy(true)
+    try {
+      const { request, mode } = feeModal
+      if (mode === 'reject') await rejectFeeChange(request.id, reason)
+      else await approveFeeChange(request.id)
+      setToast({ type: 'success', message: mode === 'reject' ? 'Đã từ chối đề nghị.' : 'Đã duyệt, giá mới có hiệu lực.' })
+      setFeeModal({ request: null, mode: null }); loadFees()
+    } catch (e) {
+      // 409 = Admin khác vừa xử lý (AC4)
+      setToast({ type: 'error', message: e.status === 409 ? 'Đề nghị đã được xử lý.' : (e.message || 'Thao tác thất bại') })
+      loadFees()
+    } finally { setFeeBusy(false) }
+  }
 
   // Tải danh sách dược sĩ và thống kê trực tiếp từ API backend
   const loadPharmacists = async () => {
@@ -155,6 +201,9 @@ export default function PharmacistManagement() {
     }
   }
 
+  const toastIsError = typeof toast === 'object' && toast?.type === 'error'
+  const toastMessage = typeof toast === 'object' ? toast?.message : toast
+
   return (
     <>
       {/* ── Tiêu đề trang (Đã xoá kicker GIÁM SÁT · HÀNH NGHỀ) ── */}
@@ -167,7 +216,10 @@ export default function PharmacistManagement() {
           <button
             type="button"
             className="btn secondary"
-            onClick={loadPharmacists}
+            onClick={() => {
+              loadPharmacists()
+              loadFees()
+            }}
             title="Làm mới danh sách từ máy chủ"
           >
             <RefreshCcw className="icon-sm" aria-hidden="true" /> Làm mới
@@ -175,10 +227,14 @@ export default function PharmacistManagement() {
         </div>
       </header>
 
-      {/* ── Thông báo Toast thành công ── */}
+      {/* ── Thông báo Toast ── */}
       {toast && (
-        <div className="pa-toast" role="status" style={{ marginBottom: 16 }}>
-          <span>✓ {toast}</span>
+        <div
+          className={toastIsError ? 'error-strip' : 'pa-toast'}
+          role={toastIsError ? 'alert' : 'status'}
+          style={{ marginBottom: 16, justifyContent: 'space-between' }}
+        >
+          <span>{toastIsError ? `⚠ ${toastMessage}` : `✓ ${toastMessage}`}</span>
           <button
             type="button"
             onClick={() => setToast(null)}
@@ -196,37 +252,88 @@ export default function PharmacistManagement() {
         </div>
       )}
 
-      {/* ── 4 Thẻ chỉ số tổng quan ── */}
-      <PharmacistStats stats={stats} />
+      <div className="pa-tabs" style={{ marginBottom: 14 }}>
+        <button
+          type="button"
+          className={`pa-tab ${tab === 'pharmacists' ? 'active' : ''}`}
+          onClick={() => setTab('pharmacists')}
+        >
+          Dược sĩ
+        </button>
+        <button
+          type="button"
+          className={`pa-tab ${tab === 'fees' ? 'active' : ''}`}
+          onClick={() => setTab('fees')}
+        >
+          Đề nghị đổi giá
+          {pendingFees > 0 && <span className="pa-tab-badge">{pendingFees}</span>}
+        </button>
+      </div>
 
-      {/* ── Bảng danh sách & Bộ lọc ── */}
-      <PharmacistTable
-        pharmacists={pharmacists}
-        loading={loading}
-        onAction={handleOpenAction}
-        onDetail={(pharmacist) => setDetailModal({ open: true, pharmacist })}
-      />
+      {tab === 'fees' ? (
+        <>
+          <section className="panel" style={{ borderRadius: 8, overflow: 'hidden' }}>
+            <div className="toolbar" style={{ flexWrap: 'wrap', gap: 10, padding: '14px 16px' }}>
+              <select
+                value={feeStatus}
+                onChange={(e) => setFeeStatus(e.target.value)}
+                style={{ borderRadius: 6 }}
+                aria-label="Lọc theo trạng thái đề nghị đổi giá"
+              >
+                <option value="PENDING">Chờ duyệt</option>
+                <option value="APPROVED">Đã duyệt</option>
+                <option value="REJECTED">Từ chối</option>
+              </select>
+            </div>
+            <FeeChangeTable
+              items={fees.items}
+              onApprove={(r) => setFeeModal({ request: r, mode: 'approve' })}
+              onReject={(r) => setFeeModal({ request: r, mode: 'reject' })}
+            />
+          </section>
+          <FeeChangeModal
+            key={feeModal.request?.id || 'closed'}
+            {...feeModal}
+            busy={feeBusy}
+            onClose={() => setFeeModal({ request: null, mode: null })}
+            onConfirm={confirmFee}
+          />
+        </>
+      ) : (
+        <>
+          {/* ── 4 Thẻ chỉ số tổng quan ── */}
+          <PharmacistStats stats={stats} />
 
-      {/* ── Modal xác nhận Tạm ngưng / Kích hoạt (Screen 21.1 & 21.2) ── */}
-      <PharmacistActionModal
-        open={actionModal.open}
-        type={actionModal.type}
-        pharmacist={actionModal.pharmacist}
-        defaultReason={actionModal.defaultReason}
-        submitting={actionModal.submitting}
-        onConfirm={handleConfirmAction}
-        onClose={() => setActionModal((m) => ({ ...m, open: false, defaultReason: '' }))}
-      />
+          {/* ── Bảng danh sách & Bộ lọc ── */}
+          <PharmacistTable
+            pharmacists={pharmacists}
+            loading={loading}
+            onAction={handleOpenAction}
+            onDetail={(pharmacist) => setDetailModal({ open: true, pharmacist })}
+          />
 
-      {/* ── Modal Xem chi tiết hồ sơ & Hiển thị ảnh file ── */}
-      <PharmacistDetailModal
-        open={detailModal.open}
-        pharmacist={detailModal.pharmacist}
-        onClose={() => setDetailModal({ open: false, pharmacist: null })}
-        onAction={(pharmacist, actionType, defaultReason) => {
-          handleOpenAction(pharmacist, actionType, defaultReason)
-        }}
-      />
+          {/* ── Modal xác nhận Tạm ngưng / Kích hoạt (Screen 21.1 & 21.2) ── */}
+          <PharmacistActionModal
+            open={actionModal.open}
+            type={actionModal.type}
+            pharmacist={actionModal.pharmacist}
+            defaultReason={actionModal.defaultReason}
+            submitting={actionModal.submitting}
+            onConfirm={handleConfirmAction}
+            onClose={() => setActionModal((m) => ({ ...m, open: false, defaultReason: '' }))}
+          />
+
+          {/* ── Modal Xem chi tiết hồ sơ & Hiển thị ảnh file ── */}
+          <PharmacistDetailModal
+            open={detailModal.open}
+            pharmacist={detailModal.pharmacist}
+            onClose={() => setDetailModal({ open: false, pharmacist: null })}
+            onAction={(pharmacist, actionType, defaultReason) => {
+              handleOpenAction(pharmacist, actionType, defaultReason)
+            }}
+          />
+        </>
+      )}
     </>
   )
 }

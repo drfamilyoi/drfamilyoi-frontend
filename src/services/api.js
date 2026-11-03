@@ -229,6 +229,22 @@ export const importDrugCsv = (file) => {
 }
 
 // ──────────────────────────────────────────
+// DFOI-341 · Đề nghị đổi giá tư vấn (Pharmacist Fee Change)
+// ──────────────────────────────────────────
+export const getFeeChangeRequests = (params = {}) =>
+  api.get('/admin/fee-change-requests', { params: clean(params) })
+
+export const approveFeeChange = (id) =>
+  api.post(`/admin/fee-change-requests/${id}/approve`)
+
+export const rejectFeeChange = (id, reason) =>
+  api.post(`/admin/fee-change-requests/${id}/reject`, { reason })
+
+export const vndText = (n) => (n == null ? '—' : `${Number(n).toLocaleString('vi-VN')} ₫`)
+
+
+
+// ──────────────────────────────────────────
 // Broadcast Push Notifications (Admin)
 // ──────────────────────────────────────────
 export const getBroadcastPreview = (audience = 'ALL', options = {}) =>
@@ -269,4 +285,3 @@ export const getBroadcastDetail = (id, params = {}) =>
   })
 
 export default api
-

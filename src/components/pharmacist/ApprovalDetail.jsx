@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   XCircle,
 } from 'lucide-react'
+import { vndText } from '../../services/api'
 import {
   fmtDate,
   getAppBank,
@@ -96,6 +97,15 @@ export default function ApprovalDetail({
                 <>
                   <span>•</span>
                   <span>{selExp}</span>
+                </>
+              )}
+              {selected?.proposed_fee_vnd && (
+                <>
+                  <span>•</span>
+                  <span>
+                    Giá đề xuất: {vndText(selected.proposed_fee_vnd)} (dược sĩ nhận{' '}
+                    {vndText(Math.round(selected.proposed_fee_vnd * 0.7))})
+                  </span>
                 </>
               )}
             </p>
