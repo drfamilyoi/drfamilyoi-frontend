@@ -60,11 +60,11 @@ export default class ErrorBoundary extends React.Component {
               padding: '12px 14px',
               backgroundColor: '#fef2f2',
               border: '1px solid #fecaca',
-              borderRadius: 6,
+              borderRadius: 12,
               color: '#991b1b',
               fontSize: 12.5,
               overflowX: 'auto',
-              fontFamily: 'monospace',
+              fontFamily: 'inherit',
               margin: '0 0 16px',
             }}
           >

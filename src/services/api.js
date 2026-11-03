@@ -34,18 +34,24 @@ api.interceptors.request.use(async (config) => {
   return config
 })
 
-// Response interceptor – unwrap data, handle errors
+// Response interceptor – unwrap data, handle errors with full response preservation
 api.interceptors.response.use(
   (res) => res.data,
   (err) => {
     const status = err.response?.status
-    const msg = err.response?.data?.error || err.message
+    const msg =
+      err.response?.data?.message ||
+      err.response?.data?.error ||
+      err.response?.data?.detail ||
+      err.message
     if (status === 401 || status === 403) {
       console.warn('[API] Auth error – session may have expired')
     }
-    const error = new Error(msg || 'Lỗi kết nối')
-    error.status = status
-    return Promise.reject(error)
+    const customErr = new Error(msg || 'Lỗi kết nối')
+    customErr.status = status
+    customErr.response = err.response
+    customErr.code = err.code
+    return Promise.reject(customErr)
   }
 )
 
@@ -73,7 +79,7 @@ export const getPharmacistApplications = async (params = {}) => {
       ]
       // Sort by created_at desc
       return combined.sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0))
-    } catch (err) {
+    } catch {
       return api.get('/admin/pharmacist-applications', { params })
     }
   }
@@ -117,7 +123,7 @@ export const suspendPharmacist = (id, reason = '') =>
 export const getPatients = async (params = {}) => {
   try {
     return await api.get('/admin/users', { params })
-  } catch (err) {
+  } catch {
     return await api.get('/admin/patients', { params })
   }
 }
@@ -125,7 +131,7 @@ export const getPatients = async (params = {}) => {
 export const getPatientDetail = async (id) => {
   try {
     return await api.get(`/admin/users/${id}`)
-  } catch (err) {
+  } catch {
     return await api.get(`/admin/patients/${id}`)
   }
 }
@@ -222,10 +228,60 @@ export const importDrugCsv = (file) => {
   })
 }
 
-// DFOI-341 · đề nghị đổi giá tư vấn
-export const getFeeChangeRequests = (params = {}) => api.get('/admin/fee-change-requests', { params: clean(params) })
-export const approveFeeChange = (id) => api.post(`/admin/fee-change-requests/${id}/approve`)
-export const rejectFeeChange = (id, reason) => api.post(`/admin/fee-change-requests/${id}/reject`, { reason })
+// ──────────────────────────────────────────
+// DFOI-341 · Đề nghị đổi giá tư vấn (Pharmacist Fee Change)
+// ──────────────────────────────────────────
+export const getFeeChangeRequests = (params = {}) =>
+  api.get('/admin/fee-change-requests', { params: clean(params) })
+
+export const approveFeeChange = (id) =>
+  api.post(`/admin/fee-change-requests/${id}/approve`)
+
+export const rejectFeeChange = (id, reason) =>
+  api.post(`/admin/fee-change-requests/${id}/reject`, { reason })
+
 export const vndText = (n) => (n == null ? '—' : `${Number(n).toLocaleString('vi-VN')} ₫`)
+
+
+
+// ──────────────────────────────────────────
+// Broadcast Push Notifications (Admin)
+// ──────────────────────────────────────────
+export const getBroadcastPreview = (audience = 'ALL', options = {}) =>
+  api.get('/admin/broadcasts/preview', {
+    params: { audience },
+    signal: options.signal,
+  })
+
+export const createBroadcast = (payload = {}, options = {}) =>
+  api.post(
+    '/admin/broadcasts',
+    {
+      title: String(payload.title || '').trim(),
+      body: String(payload.body || '').trim(),
+      audience: payload.audience,
+    },
+    {
+      timeout: 90000, // Gửi đồng bộ FCM tới nhiều thiết bị có thể mất tới 90s
+      signal: options.signal,
+    }
+  )
+
+export const getBroadcasts = (params = {}) =>
+  api.get('/admin/broadcasts', {
+    params: {
+      page: params.page || 1,
+      size: params.size || 10,
+    },
+  })
+
+export const getBroadcastDetail = (id, params = {}) =>
+  api.get(`/admin/broadcasts/${id}`, {
+    params: {
+      status: params.status || undefined,
+      page: params.page || 1,
+      size: params.size || 20,
+    },
+  })
 
 export default api

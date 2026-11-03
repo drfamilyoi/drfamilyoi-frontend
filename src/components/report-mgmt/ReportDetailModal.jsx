@@ -524,7 +524,7 @@ export default function ReportDetailModal({
 
                         return (
                           <tr key={p.id || idx}>
-                            <td style={{ padding: '9px 12px', fontFamily: 'monospace' }}>
+                            <td style={{ padding: '9px 12px', fontWeight: 600 }}>
                               {pRef}
                             </td>
                             <td
