@@ -10,6 +10,7 @@ import {
   Eye,
   FileCheck,
   FileText,
+  Loader2,
   Mail,
   Maximize2,
   Phone,
@@ -103,6 +104,8 @@ export default function PharmacistDetailModal({
   pharmacist,
   onClose,
   onAction, // (pharmacist, 'suspend' | 'activate') => void
+  onToggleReviewer, // (pharmacist) => void
+  togglingReviewerIds = {},
 }) {
   const [activeTab, setActiveTab] = useState('general') // 'general' | 'docs' | 'profile' | 'bank'
   const [detail, setDetail] = useState(null)
@@ -117,6 +120,8 @@ export default function PharmacistDetailModal({
   const [keepSuspendOpen, setKeepSuspendOpen] = useState(false)
   const [keepSuspendReason, setKeepSuspendReason] = useState('')
   const [feeHistory, setFeeHistory] = useState([])
+
+  const targetPharmacistId = pharmacist?.user_id || pharmacist?.id
 
   useEffect(() => {
     if (!open || !pharmacist) {
@@ -204,7 +209,7 @@ export default function PharmacistDetailModal({
     return () => {
       isMounted = false
     }
-  }, [open, pharmacist])
+  }, [open, targetPharmacistId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Chuẩn hóa loại tài liệu (Canonical Kind) để tránh trùng lặp
   const getCanonicalKind = (rawKind, rawTitle) => {
@@ -561,7 +566,13 @@ export default function PharmacistDetailModal({
 
   if (!open || !pharmacist) return null
 
-  const p = detail || pharmacist
+  const p = detail
+    ? {
+        ...detail,
+        is_clinical_reviewer: pharmacist.is_clinical_reviewer ?? detail.is_clinical_reviewer,
+        suspended: pharmacist.suspended ?? detail.suspended,
+      }
+    : pharmacist
   const app = application || {}
 
   const fullName = p.users?.full_name || p.fullName || 'Dược sĩ'
@@ -574,6 +585,16 @@ export default function PharmacistDetailModal({
   const expYears = p.years_experience ?? app.years_experience ?? 0
   const isSuspended = Boolean(p.suspended)
   const isOnDuty = Boolean(p.on_duty)
+  const isReviewer = Boolean(p.is_clinical_reviewer)
+  const pharmacistId = p.user_id || p.id
+  const isTogglingReviewer = Boolean(pharmacistId && togglingReviewerIds[pharmacistId])
+  const reviewerToggleDisabled = (isSuspended && !isReviewer) || isTogglingReviewer
+  const reviewerTooltip =
+    isSuspended && !isReviewer
+      ? 'Không thể cấp quyền kiểm duyệt cho dược sĩ đang bị tạm ngưng'
+      : isReviewer
+      ? 'Bấm để thu hồi quyền kiểm duyệt chuyên môn'
+      : 'Bấm để cấp quyền kiểm duyệt chuyên môn'
   const specialties = Array.isArray(p.specialties) && p.specialties.length > 0 ? p.specialties : app.specialties || []
   const createdAt = p.created_at || p.users?.created_at
   const appCreatedAt = app.created_at || createdAt
@@ -637,6 +658,138 @@ export default function PharmacistDetailModal({
       setTimeout(() => setCopied(false), 2000)
     }
   }
+
+  const renderReviewerControl = () => (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 10,
+          flexWrap: 'wrap',
+        }}
+        title={reviewerTooltip}
+      >
+        <button
+          type="button"
+          role="switch"
+          aria-checked={isReviewer}
+          aria-label={`Quyền kiểm duyệt chuyên môn của DS. ${fullName}`}
+          disabled={reviewerToggleDisabled}
+          onClick={() => onToggleReviewer && onToggleReviewer(p)}
+          title={reviewerTooltip}
+          style={{
+            position: 'relative',
+            width: 40,
+            height: 22,
+            borderRadius: 9999,
+            border: 'none',
+            padding: 2,
+            background: isReviewer
+              ? isSuspended
+                ? '#d97706'
+                : 'var(--forest)'
+              : '#cbd5e1',
+            cursor: reviewerToggleDisabled ? 'not-allowed' : 'pointer',
+            opacity: isSuspended && !isReviewer ? 0.5 : 1,
+            transition: 'background 0.2s ease, opacity 0.2s ease',
+            display: 'inline-flex',
+            alignItems: 'center',
+            flexShrink: 0,
+          }}
+        >
+          <span
+            style={{
+              width: 18,
+              height: 18,
+              borderRadius: '50%',
+              background: '#ffffff',
+              boxShadow: '0 1px 3px rgba(0, 0, 0, 0.2)',
+              transform: isReviewer ? 'translateX(18px)' : 'translateX(0)',
+              transition: 'transform 0.2s ease',
+              display: 'grid',
+              placeItems: 'center',
+            }}
+          >
+            {isTogglingReviewer && (
+              <Loader2
+                style={{
+                  width: 11,
+                  height: 11,
+                  color: 'var(--forest)',
+                  animation: 'spin 1s linear infinite',
+                }}
+              />
+            )}
+          </span>
+        </button>
+
+        {isReviewer ? (
+          <span
+            className={`ud-state ${isSuspended ? 'warn' : 'ok'}`}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+            }}
+          >
+            <ShieldCheck style={{ width: 13, height: 13, flexShrink: 0 }} />
+            <span>Kiểm duyệt viên</span>
+          </span>
+        ) : (
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              padding: '2px 10px',
+              borderRadius: 9999,
+              fontSize: 12,
+              fontWeight: 500,
+              background: '#f1f5f9',
+              color: '#64748b',
+              border: '1px solid #e2e8f0',
+            }}
+          >
+            Không
+          </span>
+        )}
+      </div>
+
+      {isSuspended && !isReviewer && (
+        <span style={{ fontSize: 11.5, color: '#64748b' }}>
+          Không thể cấp quyền kiểm duyệt cho dược sĩ đang bị tạm ngưng
+        </span>
+      )}
+
+      {isSuspended && isReviewer && (
+        <div
+          style={{
+            display: 'inline-flex',
+            alignItems: 'flex-start',
+            gap: 6,
+            fontSize: 11.5,
+            lineHeight: 1.4,
+            color: '#b45309',
+            background: '#fffbeb',
+            border: '1px solid #fde68a',
+            borderRadius: 6,
+            padding: '5px 9px',
+          }}
+        >
+          <AlertTriangle
+            style={{
+              width: 13,
+              height: 13,
+              color: '#d97706',
+              flexShrink: 0,
+              marginTop: 1,
+            }}
+          />
+          <span>Quyền kiểm duyệt đang bị vô hiệu hóa do tài khoản tạm ngưng</span>
+        </div>
+      )}
+    </div>
+  )
 
   return (
     <>
@@ -938,6 +1091,9 @@ export default function PharmacistDetailModal({
                         <span className={`ud-state ${isSuspended ? 'danger' : 'ok'}`}>
                           {isSuspended ? 'Tạm ngưng' : 'Đang hoạt động'}
                         </span>
+                      </Row>
+                      <Row label="Quyền kiểm duyệt chuyên môn">
+                        {renderReviewerControl()}
                       </Row>
                       <Row label="Trực tuyến tư vấn">
                         <span className={`ud-state ${isOnDuty ? 'ok' : 'warn'}`}>
@@ -1583,6 +1739,9 @@ export default function PharmacistDetailModal({
                         <span className={`ud-state ${isOnDuty ? 'ok' : 'warn'}`}>
                           {isOnDuty ? 'Sẵn sàng nhận ca tư vấn' : 'Tạm nghỉ tư vấn'}
                         </span>
+                      </Row>
+                      <Row label="Quyền kiểm duyệt chuyên môn">
+                        {renderReviewerControl()}
                       </Row>
                     </dl>
                   </section>

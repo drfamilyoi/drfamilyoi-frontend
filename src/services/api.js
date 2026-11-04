@@ -104,9 +104,244 @@ export const requestChangesPharmacistApplication = async (id, { notes }) => {
 // ──────────────────────────────────────────
 // Pharmacist Management (Quản lý dược sĩ)
 // ──────────────────────────────────────────
-export const getPharmacists = () => api.get('/admin/pharmacists')
+const mapAppToPharmacist = (app, userMap = new Map()) => {
+  const uid = app.user_id || app.users?.id || app.id
+  const matchedUser = app.users || (uid ? userMap.get(String(uid)) : null) || {}
+  const fullName =
+    matchedUser.full_name ||
+    app.full_name ||
+    app.fullName ||
+    app.name ||
+    'Dược sĩ'
+  const email = matchedUser.email || app.email || '—'
+  const phone = matchedUser.phone || app.phone || ''
+  const avatarUrl =
+    matchedUser.avatar_url ||
+    app.avatar_url ||
+    app.portrait_url ||
+    null
 
-export const getPharmacistDetail = (id) => api.get(`/admin/pharmacists/${id}`)
+  return {
+    id: uid,
+    user_id: uid,
+    suspended: Boolean(app.suspended),
+    suspension_reason: app.suspension_reason || app.suspended_reason || null,
+    on_duty: Boolean(app.on_duty),
+    is_clinical_reviewer: Boolean(app.is_clinical_reviewer),
+    licence_number: app.licence_number || app.certificateNumber || app.cchn || '—',
+    licence_issuer: app.licence_issuer || null,
+    licence_year: app.licence_year || null,
+    licence_expires_on: app.licence_expires_on || app.expires_on || null,
+    licence_expired: Boolean(app.licence_expired || app.is_licence_expired),
+    workplace: app.workplace || app.university || 'Chưa cập nhật nơi công tác',
+    years_experience: app.years_experience ?? 0,
+    specialties: Array.isArray(app.specialties)
+      ? app.specialties
+      : app.specialty
+      ? [app.specialty]
+      : [],
+    consultation_fee_vnd: app.consultation_fee_vnd ?? app.proposed_fee_vnd ?? null,
+    portrait_path: app.portrait_path || null,
+    certificate_path: app.certificate_path || null,
+    id_document_paths: app.id_document_paths || [],
+    extra_certificate_paths: app.extra_certificate_paths || [],
+    payment_qr_path: app.payment_qr_path || null,
+    bank_name: app.bank_name || null,
+    account_number: app.account_number || null,
+    account_holder_name: app.account_holder_name || null,
+    created_at: app.reviewed_at || app.updated_at || app.created_at,
+    updated_at: app.updated_at || app.created_at,
+    users: {
+      id: uid,
+      full_name: fullName,
+      email,
+      phone,
+      avatar_url: avatarUrl,
+      created_at: matchedUser.created_at || app.created_at,
+    },
+    application: app,
+  }
+}
+
+const fetchPharmacistsFallback = async () => {
+  // 1. Lấy danh sách đơn đăng ký đã duyệt (APPROVED) & thông tin users để làm nguồn đối chiếu / dự phòng
+  const [approvedAppsRes, sbUsersRes] = await Promise.all([
+    api.get('/admin/pharmacist-applications', { params: { status: 'APPROVED' } }).catch(async () => {
+      try {
+        const { data } = await supabase
+          .from('pharmacist_applications')
+          .select('*, users(*)')
+          .eq('status', 'APPROVED')
+        return data || []
+      } catch {
+        return []
+      }
+    }),
+    supabase
+      .from('users')
+      .select('id, full_name, email, phone, avatar_url, created_at, role')
+      .then(({ data }) => data || [])
+      .catch(() => []),
+  ])
+
+  const approvedApps = Array.isArray(approvedAppsRes)
+    ? approvedAppsRes
+    : approvedAppsRes?.content || approvedAppsRes?.data || []
+
+  const userMap = new Map()
+  if (Array.isArray(sbUsersRes)) {
+    sbUsersRes.forEach((u) => {
+      if (u?.id) userMap.set(String(u.id), u)
+    })
+  }
+  approvedApps.forEach((a) => {
+    const u = a?.users
+    const uid = a?.user_id || u?.id
+    if (uid && u) userMap.set(String(uid), { ...(userMap.get(String(uid)) || {}), ...u })
+  })
+
+  const appByUserId = new Map()
+  approvedApps.forEach((a) => {
+    const uid = a?.user_id || a?.users?.id || a?.id
+    if (uid && !appByUserId.has(String(uid))) {
+      appByUserId.set(String(uid), a)
+    }
+  })
+
+  // 2. Thử truy vấn trực tiếp bảng pharmacists / pharmacist_profiles từ Supabase (.select('*') tránh lỗi thiếu cột)
+  let sbPharmacists = []
+  for (const table of ['pharmacists', 'pharmacist_profiles']) {
+    try {
+      const { data, error } = await supabase
+        .from(table)
+        .select('*, users(*), pharmacist_credentials(*)')
+      if (!error && Array.isArray(data) && data.length > 0) {
+        sbPharmacists = data
+        break
+      }
+      const { data: rawData, error: rawErr } = await supabase.from(table).select('*')
+      if (!rawErr && Array.isArray(rawData) && rawData.length > 0) {
+        sbPharmacists = rawData
+        break
+      }
+    } catch {
+      // thử bảng tiếp theo
+    }
+  }
+
+  let list = []
+  if (sbPharmacists.length > 0) {
+    list = sbPharmacists.map((row) => {
+      const uid = row.user_id || row.id || row.users?.id
+      const app = (uid && appByUserId.get(String(uid))) || {}
+      const u = row.users || (uid && userMap.get(String(uid))) || app.users || {}
+      return {
+        ...app,
+        ...row,
+        id: uid,
+        user_id: uid,
+        workplace: row.workplace || app.workplace || 'Chưa cập nhật nơi công tác',
+        licence_number: row.licence_number || app.licence_number || '—',
+        licence_expires_on: row.licence_expires_on ?? app.licence_expires_on ?? null,
+        specialties:
+          Array.isArray(row.specialties) && row.specialties.length > 0
+            ? row.specialties
+            : Array.isArray(app.specialties)
+            ? app.specialties
+            : [],
+        years_experience: row.years_experience ?? app.years_experience ?? 0,
+        consultation_fee_vnd: row.consultation_fee_vnd ?? app.consultation_fee_vnd ?? app.proposed_fee_vnd ?? null,
+        is_clinical_reviewer: Boolean(row.is_clinical_reviewer),
+        suspended: Boolean(row.suspended),
+        on_duty: Boolean(row.on_duty),
+        users: {
+          id: uid,
+          full_name: u.full_name || row.full_name || app.full_name || 'Dược sĩ',
+          email: u.email || row.email || app.email || '—',
+          phone: u.phone || row.phone || app.phone || '',
+          avatar_url: u.avatar_url || row.avatar_url || app.avatar_url || null,
+          created_at: u.created_at || row.created_at || app.created_at,
+        },
+        application: app,
+      }
+    })
+  } else if (approvedApps.length > 0) {
+    // Deduplicate theo user_id
+    const seen = new Set()
+    for (const app of approvedApps) {
+      const uid = String(app.user_id || app.users?.id || app.id || '')
+      if (!uid || seen.has(uid)) continue
+      seen.add(uid)
+      list.push(mapAppToPharmacist(app, userMap))
+    }
+  } else if (Array.isArray(sbUsersRes) && sbUsersRes.length > 0) {
+    const pharmUsers = sbUsersRes.filter(
+      (u) => String(u?.role || '').toUpperCase() === 'PHARMACIST'
+    )
+    list = pharmUsers.map((u) => ({
+      id: u.id,
+      user_id: u.id,
+      suspended: false,
+      on_duty: false,
+      is_clinical_reviewer: false,
+      workplace: 'Chưa cập nhật nơi công tác',
+      specialties: [],
+      years_experience: 0,
+      created_at: u.created_at,
+      users: u,
+    }))
+  }
+
+  const onDuty = list.filter((p) => Boolean(p.on_duty) && !p.suspended).length
+  const suspended = list.filter((p) => Boolean(p.suspended)).length
+  const avgExp =
+    list.length > 0
+      ? list.reduce((sum, p) => sum + (Number(p.years_experience) || 0), 0) / list.length
+      : 0.0
+
+  return {
+    data: list,
+    stats: {
+      total_verified: list.length,
+      total_suspended: suspended,
+      total_online: onDuty,
+      online_percentage: list.length > 0 ? (onDuty / list.length) * 100 : 0.0,
+      average_experience: avgExp,
+    },
+  }
+}
+
+export const getPharmacists = async () => {
+  try {
+    return await api.get('/admin/pharmacists')
+  } catch (err) {
+    console.warn('[API] GET /admin/pharmacists lỗi, chuyển sang cơ chế dự phòng:', err.message)
+    try {
+      const fallback = await fetchPharmacistsFallback()
+      return {
+        ...fallback,
+        _isFallback: true,
+        _fallbackError: err.message || 'Lỗi máy chủ khi gọi GET /admin/pharmacists',
+      }
+    } catch {
+      throw err
+    }
+  }
+}
+
+export const getPharmacistDetail = async (id) => {
+  try {
+    return await api.get(`/admin/pharmacists/${id}`)
+  } catch (err) {
+    console.warn('[API] GET /admin/pharmacists/{id} lỗi, dùng dữ liệu dự phòng:', err.message)
+    const fallback = await fetchPharmacistsFallback()
+    const matched = fallback.data.find(
+      (p) => String(p.user_id) === String(id) || String(p.id) === String(id)
+    )
+    if (matched) return { ...matched, _isFallback: true, _fallbackError: err.message }
+    throw err
+  }
+}
 
 export const activatePharmacist = (id) =>
   api.post(`/admin/pharmacists/${id}/activate`)
@@ -115,6 +350,12 @@ export const suspendPharmacist = (id, reason = '') =>
   api.post(`/admin/pharmacists/${id}/suspend`, {
     reason: reason || '',
     suspension_reason: reason || '',
+  })
+
+// Cấp / Thu hồi quyền Kiểm duyệt chuyên môn (UC-93)
+export const setPharmacistClinicalReviewer = (userId, isClinicalReviewer) =>
+  api.patch(`/admin/pharmacists/${userId}/reviewer`, {
+    is_clinical_reviewer: Boolean(isClinicalReviewer),
   })
 
 // ──────────────────────────────────────────

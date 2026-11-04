@@ -7,6 +7,7 @@ import {
   getFeeChangeRequests,
   getPharmacists,
   rejectFeeChange,
+  setPharmacistClinicalReviewer,
   suspendPharmacist,
 } from '../services/api'
 import PharmacistStats from '../components/pharmacist-mgmt/PharmacistStats'
@@ -42,6 +43,7 @@ export default function PharmacistManagement() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [toast, setToast] = useState(null)
+  const [togglingReviewerIds, setTogglingReviewerIds] = useState({})
 
   // Modal confirmation state (Tạm ngưng / Kích hoạt)
   const [actionModal, setActionModal] = useState({
@@ -86,7 +88,9 @@ export default function PharmacistManagement() {
       setFees({ items: list?.items || [], total: list?.total || 0 })
       setPendingFees(pending?.total || 0)
     } catch (e) {
-      setToast({ type: 'error', message: e.message || 'Không tải được đề nghị đổi giá' })
+      if (tab === 'fees') {
+        setToast({ type: 'error', message: e.message || 'Không tải được đề nghị đổi giá' })
+      }
     }
   }
   useEffect(() => { loadFees() }, [feeStatus]) // eslint-disable-line react-hooks/exhaustive-deps, react-hooks/set-state-in-effect
@@ -119,6 +123,12 @@ export default function PharmacistManagement() {
         ? res
         : res?.content || []
       setPharmacists(list)
+
+      if (res?._isFallback) {
+        setError(
+          `API Backend (GET /admin/pharmacists) báo lỗi: "${res._fallbackError}" — Đang hiển thị dữ liệu dự phòng để tra cứu.`
+        )
+      }
 
       // Nhận stats đã được backend tính sẵn
       if (res?.stats) {
@@ -198,6 +208,72 @@ export default function PharmacistManagement() {
     } catch (err) {
       alert(`Thao tác không thành công: ${err.message}`)
       setActionModal((m) => ({ ...m, submitting: false }))
+    }
+  }
+
+  // Cấp / Thu hồi quyền Kiểm duyệt chuyên môn (UC-93 - AC1)
+  const handleToggleReviewer = async (pharmacist) => {
+    if (!pharmacist) return
+    const userId = pharmacist.user_id || pharmacist.id
+    if (!userId || togglingReviewerIds[userId]) return
+
+    const currentVal = Boolean(pharmacist.is_clinical_reviewer)
+    const isSuspended = Boolean(pharmacist.suspended)
+
+    if (isSuspended && !currentVal) {
+      setToast({
+        type: 'error',
+        message: 'Không thể cấp quyền kiểm duyệt cho dược sĩ đang bị tạm ngưng',
+      })
+      return
+    }
+
+    const nextVal = !currentVal
+    setTogglingReviewerIds((prev) => ({ ...prev, [userId]: true }))
+
+    try {
+      const res = await setPharmacistClinicalReviewer(userId, nextVal)
+      const resolvedVal =
+        typeof res?.is_clinical_reviewer === 'boolean' ? res.is_clinical_reviewer : nextVal
+
+      setPharmacists((prev) =>
+        prev.map((item) => {
+          const itemId = item.user_id || item.id
+          return itemId === userId ? { ...item, is_clinical_reviewer: resolvedVal } : item
+        })
+      )
+
+      setDetailModal((prev) => {
+        if (!prev.pharmacist) return prev
+        const modalId = prev.pharmacist.user_id || prev.pharmacist.id
+        if (modalId !== userId) return prev
+        return {
+          ...prev,
+          pharmacist: {
+            ...prev.pharmacist,
+            is_clinical_reviewer: resolvedVal,
+          },
+        }
+      })
+
+      setToast({
+        type: 'success',
+        message: resolvedVal
+          ? 'Đã cấp quyền kiểm duyệt chuyên môn'
+          : 'Đã thu hồi quyền kiểm duyệt chuyên môn',
+      })
+    } catch (err) {
+      setToast({
+        type: 'error',
+        message:
+          err.message || 'Không thể cấp quyền kiểm duyệt cho dược sĩ đang bị tạm ngưng',
+      })
+    } finally {
+      setTogglingReviewerIds((prev) => {
+        const next = { ...prev }
+        delete next[userId]
+        return next
+      })
     }
   }
 
@@ -310,6 +386,8 @@ export default function PharmacistManagement() {
             loading={loading}
             onAction={handleOpenAction}
             onDetail={(pharmacist) => setDetailModal({ open: true, pharmacist })}
+            onToggleReviewer={handleToggleReviewer}
+            togglingReviewerIds={togglingReviewerIds}
           />
 
           {/* ── Modal xác nhận Tạm ngưng / Kích hoạt (Screen 21.1 & 21.2) ── */}
@@ -331,6 +409,8 @@ export default function PharmacistManagement() {
             onAction={(pharmacist, actionType, defaultReason) => {
               handleOpenAction(pharmacist, actionType, defaultReason)
             }}
+            onToggleReviewer={handleToggleReviewer}
+            togglingReviewerIds={togglingReviewerIds}
           />
         </>
       )}
