@@ -1,5 +1,5 @@
 import { useMemo, useState, useEffect } from 'react'
-import { ChevronRight, Lock, Search, Stethoscope, Unlock } from 'lucide-react'
+import { ChevronRight, Loader2, Lock, Search, Stethoscope, Unlock } from 'lucide-react'
 import { isExpired } from './PharmacistDetailModal'
 import { getDocumentSignedUrl } from '../pharmacist/approvalUtils'
 
@@ -77,10 +77,12 @@ export default function PharmacistTable({
   loading = false,
   onAction, // (pharmacist, 'suspend' | 'activate', reason) => void
   onDetail, // (pharmacist) => void
+  onToggleReviewer, // (pharmacist) => void
+  togglingReviewerIds = {},
 }) {
   const [search, setSearch] = useState('')
   const [specialtyFilter, setSpecialtyFilter] = useState('ALL')
-  const [statusFilter, setStatusFilter] = useState('ALL') // 'ALL' | 'ACTIVE' | 'ON_DUTY' | 'SUSPENDED'
+  const [statusFilter, setStatusFilter] = useState('ALL') // 'ALL' | 'ACTIVE' | 'ON_DUTY' | 'SUSPENDED' | 'REVIEWER'
 
   // Trích xuất danh sách tất cả chuyên môn duy nhất để làm filter
   const allSpecialties = useMemo(() => {
@@ -130,6 +132,8 @@ export default function PharmacistTable({
         if (!p.on_duty || p.suspended) return false
       } else if (statusFilter === 'SUSPENDED') {
         if (!p.suspended) return false
+      } else if (statusFilter === 'REVIEWER') {
+        if (!p.is_clinical_reviewer) return false
       }
 
       return true
@@ -177,6 +181,7 @@ export default function PharmacistTable({
           <option value="ACTIVE">Đang hoạt động</option>
           <option value="ON_DUTY">Đang trực tuyến</option>
           <option value="SUSPENDED">Tạm ngưng</option>
+          <option value="REVIEWER">Kiểm duyệt viên</option>
         </select>
       </div>
 
@@ -185,24 +190,25 @@ export default function PharmacistTable({
         <table>
           <thead>
             <tr>
-              <th style={{ width: '28%' }}>DƯỢC SĨ</th>
-              <th style={{ width: '20%' }}>NƠI CÔNG TÁC</th>
-              <th style={{ width: '18%' }}>CHUYÊN MÔN</th>
-              <th style={{ width: '12%' }}>NGÀY THAM GIA</th>
-              <th style={{ width: '11%' }}>TRẠNG THÁI</th>
-              <th style={{ textAlign: 'right', width: '16%', minWidth: 190 }}>THAO TÁC</th>
+              <th style={{ width: '24%' }}>DƯỢC SĨ</th>
+              <th style={{ width: '18%' }}>NƠI CÔNG TÁC</th>
+              <th style={{ width: '16%' }}>CHUYÊN MÔN</th>
+              <th style={{ width: '10%' }}>NGÀY THAM GIA</th>
+              <th style={{ width: '10%' }}>TRẠNG THÁI</th>
+              <th style={{ width: '10%', textAlign: 'center' }}>KIỂM DUYỆT VIÊN</th>
+              <th style={{ textAlign: 'right', width: '12%', minWidth: 165 }}>THAO TÁC</th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
               <tr>
-                <td colSpan={6} style={{ textAlign: 'center', padding: '36px 0', color: 'var(--muted)' }}>
+                <td colSpan={7} style={{ textAlign: 'center', padding: '36px 0', color: 'var(--muted)' }}>
                   Đang tải danh sách dược sĩ từ máy chủ…
                 </td>
               </tr>
             ) : filtered.length === 0 ? (
               <tr>
-                <td colSpan={6} style={{ textAlign: 'center', padding: '48px 0' }}>
+                <td colSpan={7} style={{ textAlign: 'center', padding: '48px 0' }}>
                   <div className="empty" style={{ height: 'auto', padding: 20 }}>
                     <Stethoscope style={{ width: 36, height: 36, color: 'var(--muted)', opacity: 0.6 }} />
                     <strong style={{ fontSize: 16, margin: '8px 0 4px' }}>Không tìm thấy Dược sĩ</strong>
@@ -231,6 +237,17 @@ export default function PharmacistTable({
                 const workplace = p.workplace || 'Chưa cập nhật nơi công tác'
                 const isSuspended = Boolean(p.suspended)
                 const isOnDuty = Boolean(p.on_duty)
+                const isReviewer = Boolean(p.is_clinical_reviewer)
+                const isTogglingReviewer = Boolean(togglingReviewerIds[id])
+                const reviewerToggleDisabled = (isSuspended && !isReviewer) || isTogglingReviewer
+                const reviewerTooltip =
+                  isSuspended && !isReviewer
+                    ? 'Không thể cấp quyền kiểm duyệt cho dược sĩ đang bị tạm ngưng'
+                    : isSuspended && isReviewer
+                    ? 'Quyền kiểm duyệt đang bị vô hiệu hóa do tài khoản tạm ngưng (bấm để thu hồi)'
+                    : isReviewer
+                    ? 'Bấm để thu hồi quyền kiểm duyệt chuyên môn'
+                    : 'Bấm để cấp quyền kiểm duyệt chuyên môn'
                 const specs = Array.isArray(p.specialties) ? p.specialties : []
                 const createdAt = p.created_at || p.users?.created_at
 
@@ -279,6 +296,63 @@ export default function PharmacistTable({
                       <span className={`ut-state ${isSuspended ? 'danger' : 'ok'}`}>
                         {isSuspended ? 'Tạm ngưng' : (isOnDuty ? 'Đang trực' : 'Hoạt động')}
                       </span>
+                    </td>
+
+                    <td style={{ textAlign: 'center', verticalAlign: 'middle' }}>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={isReviewer}
+                        aria-label={`Quyền kiểm duyệt chuyên môn của DS. ${fullName}`}
+                        disabled={reviewerToggleDisabled}
+                        onClick={() => onToggleReviewer && onToggleReviewer(p)}
+                        title={reviewerTooltip}
+                        style={{
+                          position: 'relative',
+                          width: 38,
+                          height: 22,
+                          borderRadius: 9999,
+                          border: 'none',
+                          padding: 2,
+                          background: isReviewer
+                            ? isSuspended
+                              ? '#d97706'
+                              : 'var(--forest)'
+                            : '#cbd5e1',
+                          cursor: reviewerToggleDisabled ? 'not-allowed' : 'pointer',
+                          opacity: isSuspended && !isReviewer ? 0.5 : 1,
+                          transition: 'background 0.2s ease, opacity 0.2s ease',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          flexShrink: 0,
+                          verticalAlign: 'middle',
+                        }}
+                      >
+                        <span
+                          style={{
+                            width: 18,
+                            height: 18,
+                            borderRadius: '50%',
+                            background: '#ffffff',
+                            boxShadow: '0 1px 3px rgba(0, 0, 0, 0.2)',
+                            transform: isReviewer ? 'translateX(16px)' : 'translateX(0)',
+                            transition: 'transform 0.2s ease',
+                            display: 'grid',
+                            placeItems: 'center',
+                          }}
+                        >
+                          {isTogglingReviewer && (
+                            <Loader2
+                              style={{
+                                width: 11,
+                                height: 11,
+                                color: 'var(--forest)',
+                                animation: 'spin 1s linear infinite',
+                              }}
+                            />
+                          )}
+                        </span>
+                      </button>
                     </td>
 
                     <td style={{ textAlign: 'right' }}>

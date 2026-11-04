@@ -13,6 +13,7 @@ const SEED_REPORTS = [
     reference: 'KN000001',
     topic: 'CONSULTATION',
     status: 'OPEN',
+    priority: 'HIGH',
     // Tạo từ 2 ngày trước -> Quá hạn SLA cần ưu tiên xử lý trước!
     created_at: new Date(Date.now() - 3600000 * 52).toISOString(),
     reporter: {
@@ -29,7 +30,24 @@ const SEED_REPORTS = [
       topic: 'Tư vấn sử dụng thuốc kháng sinh Cefixime',
       start_time: new Date(Date.now() - 3600000 * 53).toISOString(),
     },
-    reason: 'Dược sĩ kết thúc phiên tư vấn quá sớm khi tôi chưa kịp hỏi về liều dùng thuốc kháng sinh cho mẹ.',
+    reason: 'Dược sĩ tư vấn sai liều dùng thuốc kháng sinh cho mẹ tôi có tiền sử suy thận.',
+    clinical_assessment: {
+      id: 'ass-1',
+      finding: 'UNSAFE',
+      rationale: 'Chỉ định liều vượt ngưỡng an toàn đối với bệnh nhân có tiền sử suy thận.',
+      status: 'COMPLETED',
+      request_info_notes: 'Đề nghị Admin hỏi thêm bệnh nhân ảnh chụp toa thuốc cũ.',
+      created_at: new Date(Date.now() - 3600000 * 48).toISOString(),
+      completed_at: new Date(Date.now() - 3600000 * 47.5).toISOString(),
+      locked_at: null,
+      label: 'Đánh giá chuyên môn (Tham vấn)',
+      reviewer: {
+        id: 'rev-1',
+        full_name: 'DS. Lê Văn C',
+        email: 'levanc@drfamilyoi.vn',
+        avatar_url: null,
+      },
+    },
     attachments: [
       {
         id: 'msg-1',
@@ -70,6 +88,8 @@ const SEED_REPORTS = [
     reference: 'KN000002',
     topic: 'PAYMENT',
     status: 'IN_PROGRESS',
+    priority: 'NORMAL',
+    clinical_assessment: null,
     // Tạo 8 giờ trước
     created_at: new Date(Date.now() - 3600000 * 8).toISOString(),
     reporter: {
@@ -100,6 +120,8 @@ const SEED_REPORTS = [
     reference: 'KN000003',
     topic: 'TECHNICAL',
     status: 'RESOLVED',
+    priority: 'LOW',
+    clinical_assessment: null,
     // Tạo 3 ngày trước, đã giải quyết
     created_at: new Date(Date.now() - 3600000 * 72).toISOString(),
     reporter: {
@@ -118,14 +140,25 @@ const SEED_REPORTS = [
   },
 ]
 
+const PRIORITY_WEIGHT = {
+  HIGH: 3,
+  NORMAL: 2,
+  LOW: 1,
+}
+
 /**
- * Sắp xếp mặc định chuẩn LILO (Last In, Last Out):
+ * Sắp xếp mặc định chuẩn LILO (Last In, Last Out) hoặc theo priority:
  * Cũ nhất lên đầu (created_at asc), mới nhất ở cuối danh sách.
  * Tie-breaker theo id/reference để đảm bảo thứ tự xác định 100%.
  * Chỉ dùng cho fallback seed data khi gọi API thất bại.
  */
-function sortReportsLilo(list = []) {
+function sortReportsLilo(list = [], sortBy = '') {
   return [...list].sort((a, b) => {
+    if (sortBy === 'priority') {
+      const pA = PRIORITY_WEIGHT[String(a.priority || 'NORMAL').toUpperCase()] || 2
+      const pB = PRIORITY_WEIGHT[String(b.priority || 'NORMAL').toUpperCase()] || 2
+      if (pA !== pB) return pB - pA
+    }
     const timeA = new Date(a.created_at || 0).getTime()
     const timeB = new Date(b.created_at || 0).getTime()
     if (timeA !== timeB) return timeA - timeB
@@ -146,7 +179,7 @@ export default function ReportManagement() {
   const [reports, setReports] = useState([])
   const [allRawReports, setAllRawReports] = useState([])
   const [pagination, setPagination] = useState({ page: 0, totalPages: 1, totalItems: 0, size: 10 })
-  const [filters, setFilters] = useState({ search: '', status: 'ALL', topic: 'ALL' })
+  const [filters, setFilters] = useState({ search: '', status: 'ALL', topic: 'ALL', sortBy: '' })
 
   const [loading, setLoading] = useState(true)
   const [toast, setToast] = useState(null)
@@ -185,6 +218,7 @@ export default function ReportManagement() {
               ? currentFilters.status
               : undefined,
           topic: currentFilters.topic !== 'ALL' ? currentFilters.topic : undefined,
+          sortBy: currentFilters.sortBy || undefined,
         }
 
         const res = await getAdminReports(params)
@@ -195,7 +229,7 @@ export default function ReportManagement() {
         const totalPages =
           res?.total_pages ?? res?.totalPages ?? Math.max(1, Math.ceil(totalItems / (pagination.size || 10)))
 
-        // Giữ nguyên 100% thứ tự LILO (created_at.asc,id.asc) do Backend đã sắp xếp và phân trang
+        // Giữ nguyên 100% thứ tự LILO (created_at.asc,id.asc) hoặc sortBy do Backend đã sắp xếp và phân trang
         const finalItems =
           currentFilters.status === 'PENDING'
             ? items.filter((r) => r?.status !== 'RESOLVED')
@@ -212,7 +246,7 @@ export default function ReportManagement() {
       } catch (err) {
         console.warn('[ReportManagement] Lỗi gọi API getAdminReports, dùng seed data:', err)
 
-        const sortedSeed = sortReportsLilo(SEED_REPORTS)
+        const sortedSeed = sortReportsLilo(SEED_REPORTS, currentFilters.sortBy)
         setAllRawReports(sortedSeed)
 
         const filteredSeed = sortedSeed.filter((item) => {
@@ -227,9 +261,9 @@ export default function ReportManagement() {
           if (currentFilters.search) {
             const q = currentFilters.search.toLowerCase()
             const match =
-              item.reporter.full_name.toLowerCase().includes(q) ||
+              (item.reporter?.full_name || '').toLowerCase().includes(q) ||
               (item.pharmacist_name && item.pharmacist_name.toLowerCase().includes(q)) ||
-              item.reason.toLowerCase().includes(q)
+              (item.reason || '').toLowerCase().includes(q)
             if (!match) return false
           }
           return true
@@ -281,6 +315,9 @@ export default function ReportManagement() {
       in_progress: list.filter((r) => r?.status === 'IN_PROGRESS').length,
       resolved: list.filter((r) => r?.status === 'RESOLVED').length,
       overdue: list.filter((r) => r?.status !== 'RESOLVED' && formatWaitingTime(r?.created_at)?.isOverdue).length,
+      high_priority: list.filter(
+        (r) => r?.status !== 'RESOLVED' && String(r?.priority || '').toUpperCase() === 'HIGH'
+      ).length,
     }
   }, [allRawReports, reports])
 

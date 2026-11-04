@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import {
+  AlertTriangle,
   ChevronLeft,
   ChevronRight,
   MessageSquare,
@@ -31,6 +32,186 @@ export const STATUSES = {
   RESOLVED: { label: 'Đã giải quyết', tone: 'positive' },
 }
 
+export const PRIORITIES = {
+  HIGH: {
+    label: 'Ưu tiên cao',
+    bg: '#fef2f2',
+    border: '#fecaca',
+    color: '#b91c1c',
+    isHigh: true,
+  },
+  NORMAL: {
+    label: 'Bình thường',
+    bg: '#f8faf9',
+    border: '#d6dfd4',
+    color: '#3f5243',
+    isHigh: false,
+  },
+  LOW: {
+    label: 'Thấp',
+    bg: '#f1f5f9',
+    border: '#e2e8f0',
+    color: '#64748b',
+    isHigh: false,
+  },
+}
+
+export function PriorityBadge({ priority = 'NORMAL', size = 'sm', minimal = false }) {
+  const key = String(priority || 'NORMAL').toUpperCase().trim()
+  const cfg = PRIORITIES[key] || PRIORITIES.NORMAL
+  const isSm = size === 'sm'
+
+  if (minimal && !cfg.isHigh) {
+    return (
+      <span
+        title={`Mức độ ưu tiên: ${cfg.label}`}
+        style={{
+          fontSize: 12,
+          fontWeight: 500,
+          color: key === 'LOW' ? '#94a3b8' : '#475569',
+          whiteSpace: 'nowrap',
+        }}
+      >
+        {cfg.label}
+      </span>
+    )
+  }
+
+  return (
+    <span
+      title={cfg.isHigh ? 'Mức độ ưu tiên cao / Nguy cấp' : `Mức độ ưu tiên: ${cfg.label}`}
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 4,
+        padding: isSm ? '2px 8px' : '3px 10px',
+        borderRadius: 9999,
+        fontSize: isSm ? 11.5 : 12,
+        fontWeight: cfg.isHigh ? 700 : 500,
+        backgroundColor: cfg.bg,
+        color: cfg.color,
+        border: `1px solid ${cfg.border}`,
+        whiteSpace: 'nowrap',
+      }}
+    >
+      {cfg.isHigh && (
+        <AlertTriangle
+          aria-hidden="true"
+          style={{ width: isSm ? 12 : 13, height: isSm ? 12 : 13, color: '#dc2626', flexShrink: 0 }}
+        />
+      )}
+      <span>{cfg.label}</span>
+    </span>
+  )
+}
+
+export function getClinicalSummary(report) {
+  const assessment = report?.clinical_assessment ?? report?.clinicalAssessment ?? null
+  if (report?.topic !== 'CONSULTATION' && !assessment) {
+    return {
+      state: 'NONE',
+      label: '—',
+      sub: '',
+      color: '#94a3b8',
+      dot: '#cbd5e1',
+      isDanger: false,
+    }
+  }
+  if (!assessment) {
+    return {
+      state: 'PENDING',
+      label: 'Chưa nhận ca',
+      sub: 'Chờ dược sĩ thẩm định',
+      color: '#64748b',
+      dot: '#cbd5e1',
+      isDanger: false,
+    }
+  }
+
+  const status = String(assessment.status || '').toUpperCase().trim()
+  const reviewerName =
+    assessment.reviewer?.full_name ||
+    assessment.reviewer?.fullName ||
+    assessment.reviewer_name ||
+    'DS kiểm duyệt'
+  const hasRequestInfo = Boolean((assessment.request_info_notes || '').trim())
+
+  if (status === 'CLAIMED') {
+    if (hasRequestInfo) {
+      return {
+        state: 'CLAIMED_INFO',
+        label: 'Đề nghị hỏi thêm',
+        sub: reviewerName,
+        color: '#b45309',
+        dot: '#f59e0b',
+        isDanger: false,
+        isBold: true,
+      }
+    }
+    return {
+      state: 'CLAIMED',
+      label: 'Đang thẩm định',
+      sub: reviewerName,
+      color: '#1e40af',
+      dot: '#3b82f6',
+      isDanger: false,
+    }
+  }
+
+  const finding = String(assessment.finding || '').toUpperCase().trim()
+  const map = {
+    UNSAFE: {
+      state: 'COMPLETED',
+      label: 'Nguy hiểm (UNSAFE)',
+      color: '#b91c1c',
+      dot: '#dc2626',
+      isDanger: true,
+      isBold: true,
+    },
+    INAPPROPRIATE: {
+      state: 'COMPLETED',
+      label: 'Chưa phù hợp',
+      color: '#c2410c',
+      dot: '#ea580c',
+      isDanger: false,
+      isBold: true,
+    },
+    MINOR_ISSUE: {
+      state: 'COMPLETED',
+      label: 'Có sơ suất nhỏ',
+      color: '#b45309',
+      dot: '#d97706',
+      isDanger: false,
+    },
+    APPROPRIATE: {
+      state: 'COMPLETED',
+      label: 'Phù hợp chuyên môn',
+      color: '#15803d',
+      dot: '#16a34a',
+      isDanger: false,
+    },
+    INSUFFICIENT_EVIDENCE: {
+      state: 'COMPLETED',
+      label: 'Chưa đủ bằng chứng',
+      color: '#475569',
+      dot: '#64748b',
+      isDanger: false,
+    },
+  }
+  const cfg = map[finding] || {
+    state: 'COMPLETED',
+    label: 'Đã thẩm định',
+    color: '#334155',
+    dot: '#64748b',
+    isDanger: false,
+  }
+
+  return {
+    ...cfg,
+    sub: reviewerName,
+  }
+}
+
 export function formatDateTime(iso) {
   if (!iso) return '—'
   const d = new Date(iso)
@@ -44,14 +225,17 @@ export function formatDateTime(iso) {
  * Nếu chưa xử lý mà quá 48h (2 ngày) thì đánh dấu quá hạn màu đỏ.
  */
 export function formatWaitingTime(createdAt, isResolved = false) {
-  if (isResolved || !createdAt) {
+  if (isResolved) {
+    return { text: 'Đã hoàn tất', isOverdue: false, isWarning: false }
+  }
+  if (!createdAt) {
     return { text: '—', isOverdue: false, isWarning: false }
   }
 
   const created = new Date(createdAt).getTime()
   if (isNaN(created)) return { text: '—', isOverdue: false, isWarning: false }
 
-  const diffMs = Date.now() - created
+  const diffMs = Math.max(0, Date.now() - created)
   const diffMinutes = Math.floor(diffMs / (1000 * 60))
   const diffHours = Math.floor(diffMs / (1000 * 60 * 60))
   const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24))
@@ -82,9 +266,10 @@ export function getRelatedTarget(report) {
     null
 
   if (pharmacistName) {
+    const nameStr = String(pharmacistName)
     const sessionRef = consultation?.id || report?.session_id
     return {
-      title: pharmacistName.startsWith('DS.') ? pharmacistName : `DS. ${pharmacistName}`,
+      title: nameStr.startsWith('DS.') ? nameStr : `DS. ${nameStr}`,
       sub: sessionRef ? `Phiên #${String(sessionRef).slice(0, 6)}` : 'Phiên tư vấn',
       isPharmacist: true,
     }
@@ -232,40 +417,66 @@ export default function ReportTable({
           <option value="IN_PROGRESS">Đang xử lý</option>
           <option value="RESOLVED">Đã giải quyết</option>
         </select>
+
+        {/* Sắp xếp theo mức độ ưu tiên (sortBy: priority) */}
+        <select
+          value={filters.sortBy || ''}
+          onChange={(e) => onFilterChange({ ...filters, sortBy: e.target.value })}
+          aria-label="Sắp xếp khiếu nại"
+          style={{ minWidth: 165, borderRadius: 6 }}
+        >
+          <option value="">Sắp xếp: Thời gian chờ</option>
+          <option value="priority">Sắp xếp: Ưu tiên cao trước</option>
+        </select>
       </div>
 
-      {/* ── BẢNG DỮ LIỆU (ĐÃ XÓA HOÀN TOÀN CỘT MÃ KHIẾU NẠI) ── */}
+      {/* ── BẢNG DỮ LIỆU (7 CỘT CÂN ĐỐI · TRÁNH DÀN TRẢI & AI-SLOP) ── */}
       <div className="table-wrap" style={{ overflowX: 'auto', minHeight: 280 }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+        <table
+          style={{
+            width: '100%',
+            minWidth: 960,
+            tableLayout: 'fixed',
+            borderCollapse: 'collapse',
+            textAlign: 'left',
+          }}
+        >
+          <colgroup>
+            <col style={{ width: '15%' }} />
+            <col style={{ width: '16%' }} />
+            <col style={{ width: '27%' }} />
+            <col style={{ width: '15%' }} />
+            <col style={{ width: '11%' }} />
+            <col style={{ width: '9%' }} />
+            <col style={{ width: '7%' }} />
+          </colgroup>
           <thead>
             <tr>
-              <th style={{ minWidth: 190 }}>NGƯỜI GỬI</th>
-              <th style={{ minWidth: 190 }}>LIÊN QUAN ĐẾN</th>
-              <th style={{ width: 110 }}>CHỦ ĐỀ</th>
-              <th style={{ minWidth: 260 }}>NỘI DUNG</th>
-              <th style={{ width: 95, textAlign: 'center' }}>BẰNG CHỨNG</th>
-              <th style={{ width: 95 }}>ĐÃ CHỜ</th>
-              <th style={{ width: 130 }}>TRẠNG THÁI</th>
-              <th style={{ width: 85, textAlign: 'right' }}>THAO TÁC</th>
+              <th>NGƯỜI GỬI</th>
+              <th>LIÊN QUAN ĐẾN</th>
+              <th>NỘI DUNG PHẢN ÁNH</th>
+              <th>THẨM ĐỊNH Y KHOA</th>
+              <th>ƯU TIÊN & ĐÃ CHỜ</th>
+              <th>TRẠNG THÁI</th>
+              <th style={{ textAlign: 'right' }}>THAO TÁC</th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
               Array.from({ length: 5 }).map((_, i) => (
                 <tr key={`skel-${i}`}>
-                  <td><div style={{ width: 130, height: 16, background: '#f1f5f9', borderRadius: 4 }} /></td>
-                  <td><div style={{ width: 130, height: 16, background: '#f1f5f9', borderRadius: 4 }} /></td>
-                  <td><div style={{ width: 60, height: 14, background: '#f1f5f9', borderRadius: 4 }} /></td>
-                  <td><div style={{ width: '90%', height: 14, background: '#f1f5f9', borderRadius: 4 }} /></td>
-                  <td style={{ textAlign: 'center' }}><div style={{ width: 30, height: 14, background: '#f1f5f9', borderRadius: 4, margin: '0 auto' }} /></td>
-                  <td><div style={{ width: 50, height: 14, background: '#f1f5f9', borderRadius: 4 }} /></td>
-                  <td><div style={{ width: 85, height: 16, background: '#f1f5f9', borderRadius: 4 }} /></td>
-                  <td style={{ textAlign: 'right' }}><div style={{ width: 55, height: 26, background: '#f1f5f9', borderRadius: 4, marginLeft: 'auto' }} /></td>
+                  <td><div style={{ width: '85%', height: 16, background: '#f1f5f9', borderRadius: 4 }} /></td>
+                  <td><div style={{ width: '85%', height: 16, background: '#f1f5f9', borderRadius: 4 }} /></td>
+                  <td><div style={{ width: '92%', height: 16, background: '#f1f5f9', borderRadius: 4 }} /></td>
+                  <td><div style={{ width: '80%', height: 16, background: '#f1f5f9', borderRadius: 4 }} /></td>
+                  <td><div style={{ width: '72%', height: 16, background: '#f1f5f9', borderRadius: 4 }} /></td>
+                  <td><div style={{ width: 80, height: 16, background: '#f1f5f9', borderRadius: 4 }} /></td>
+                  <td style={{ textAlign: 'right' }}><div style={{ width: 52, height: 26, background: '#f1f5f9', borderRadius: 4, marginLeft: 'auto' }} /></td>
                 </tr>
               ))
             ) : reports.length === 0 ? (
               <tr>
-                <td colSpan={8} style={{ padding: '48px 20px', textAlign: 'center' }}>
+                <td colSpan={7} style={{ padding: '48px 20px', textAlign: 'center' }}>
                   <div
                     style={{
                       display: 'flex',
@@ -309,6 +520,7 @@ export default function ReportTable({
                 const statusCfg = STATUSES[report.status] || { label: report.status || 'Chưa rõ', tone: 'neutral' }
                 const attachCount = getAttachmentCount(report)
                 const waiting = formatWaitingTime(report.created_at, isResolved)
+                const clinical = getClinicalSummary(report)
                 const reason = report.reason || report.content || report.description || 'Không có mô tả chi tiết'
 
                 return (
@@ -319,9 +531,29 @@ export default function ReportTable({
                   >
                     {/* 1. Người gửi */}
                     <td>
-                      <div className="ut-person-text" style={{ lineHeight: 1.35 }}>
-                        <strong style={{ fontSize: 13, color: 'var(--ink)' }}>{fullName}</strong>
-                        <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                      <div className="ut-person-text" style={{ lineHeight: 1.35, minWidth: 0 }}>
+                        <strong
+                          title={fullName}
+                          style={{
+                            fontSize: 13,
+                            color: 'var(--ink)',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {fullName}
+                        </strong>
+                        <span
+                          title={phone || email || ''}
+                          style={{
+                            fontSize: 11.5,
+                            color: 'var(--muted)',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
                           {phone || email || '—'}
                         </span>
                       </div>
@@ -329,82 +561,159 @@ export default function ReportTable({
 
                     {/* 2. Liên quan đến (Dược sĩ hoặc phiên tư vấn) */}
                     <td>
-                      <div className="ut-person-text" style={{ lineHeight: 1.35 }}>
+                      <div className="ut-person-text" style={{ lineHeight: 1.35, minWidth: 0 }}>
                         <strong
+                          title={target.title}
                           style={{
                             fontSize: 13,
                             color: target.isPharmacist ? 'var(--forest)' : 'var(--ink)',
                             fontWeight: 500,
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
                           }}
                         >
                           {target.title}
                         </strong>
-                        <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>{target.sub}</span>
-                      </div>
-                    </td>
-
-                    {/* 3. Chủ đề */}
-                    <td className="ut-cell-text" style={{ fontSize: 12.5 }}>
-                      {topicCfg.label}
-                    </td>
-
-                    {/* 4. Nội dung phản ánh */}
-                    <td>
-                      <div
-                        title={reason}
-                        style={{
-                          fontSize: 12.5,
-                          color: 'var(--ink)',
-                          display: '-webkit-box',
-                          WebkitLineClamp: 2,
-                          WebkitBoxOrient: 'vertical',
-                          overflow: 'hidden',
-                          lineHeight: 1.45,
-                          maxWidth: 340,
-                        }}
-                      >
-                        {reason}
-                      </div>
-                    </td>
-
-                    {/* 5. Bằng chứng (Icon + số, trống khi không có) */}
-                    <td style={{ textAlign: 'center' }}>
-                      {attachCount > 0 ? (
                         <span
+                          title={target.sub}
                           style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 4,
-                            fontSize: 12,
-                            fontWeight: 500,
-                            color: 'var(--ink)',
+                            fontSize: 11.5,
+                            color: 'var(--muted)',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
                           }}
                         >
-                          <MessageSquare style={{ width: 13, height: 13, color: 'var(--forest)' }} />
-                          {attachCount}
+                          {target.sub}
                         </span>
-                      ) : null}
+                      </div>
                     </td>
 
-                    {/* 6. Đã chờ (Tô đỏ khi quá hạn SLA >= 2 ngày) */}
+                    {/* 3. Nội dung phản ánh (Gộp Chủ đề & Đính kèm thành dòng phụ chú tinh gọn) */}
                     <td>
-                      <span
-                        style={{
-                          fontSize: 12,
-                          fontWeight: waiting.isOverdue ? 600 : 400,
-                          color: waiting.isOverdue
-                            ? '#dc2626'
-                            : waiting.isWarning
-                            ? '#b45309'
-                            : 'var(--muted)',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {waiting.text}
-                      </span>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0 }}>
+                        <div
+                          title={reason}
+                          style={{
+                            fontSize: 12.5,
+                            color: 'var(--ink)',
+                            display: '-webkit-box',
+                            WebkitLineClamp: 2,
+                            WebkitBoxOrient: 'vertical',
+                            overflow: 'hidden',
+                            lineHeight: 1.45,
+                            wordBreak: 'break-word',
+                          }}
+                        >
+                          {reason}
+                        </div>
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 6,
+                            fontSize: 11.5,
+                            color: 'var(--muted)',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          <span>{topicCfg.label}</span>
+                          {attachCount > 0 && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 3.5,
+                                  color: 'var(--forest)',
+                                  fontWeight: 500,
+                                }}
+                              >
+                                <MessageSquare style={{ width: 11.5, height: 11.5 }} />
+                                {attachCount} tin nhắn
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      </div>
                     </td>
 
-                    {/* 7. Trạng thái */}
+                    {/* 4. Thẩm định y khoa (UC-93, UC-94) */}
+                    <td>
+                      {!clinical || clinical.state === 'NONE' ? (
+                        <span style={{ fontSize: 12, color: '#94a3b8' }}>—</span>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, lineHeight: 1.35 }}>
+                          <div
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 6,
+                              fontSize: 12,
+                              fontWeight: clinical.isDanger ? 700 : 500,
+                              color: clinical.color,
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                            }}
+                          >
+                            <span
+                              aria-hidden="true"
+                              style={{
+                                width: 6,
+                                height: 6,
+                                borderRadius: '50%',
+                                backgroundColor: clinical.dot,
+                                flexShrink: 0,
+                              }}
+                            />
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {clinical.label}
+                            </span>
+                          </div>
+                          {clinical.sub && (
+                            <span
+                              title={clinical.sub}
+                              style={{
+                                fontSize: 11,
+                                color: 'var(--muted)',
+                                paddingLeft: 12,
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {clinical.sub}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </td>
+
+                    {/* 5. Ưu tiên & Đã chờ */}
+                    <td>
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2, lineHeight: 1.35 }}>
+                        <PriorityBadge priority={report.priority || 'NORMAL'} minimal />
+                        <span
+                          style={{
+                            fontSize: 11.5,
+                            fontWeight: waiting.isOverdue ? 600 : 400,
+                            color: waiting.isOverdue
+                              ? '#dc2626'
+                              : waiting.isWarning
+                              ? '#b45309'
+                              : 'var(--muted)',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {isResolved || waiting.text === '—' ? waiting.text : `Đã chờ ${waiting.text}`}
+                        </span>
+                      </div>
+                    </td>
+
+                    {/* 6. Trạng thái */}
                     <td>
                       <span className={`status ${statusCfg.tone}`}>
                         <i aria-hidden="true" />
@@ -412,7 +721,7 @@ export default function ReportTable({
                       </span>
                     </td>
 
-                    {/* 8. Thao tác */}
+                    {/* 7. Thao tác */}
                     <td style={{ textAlign: 'right' }}>
                       <button
                         type="button"
