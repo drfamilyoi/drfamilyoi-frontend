@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Chart, registerables } from 'chart.js'
 import { vnd } from '../finance/finance'
+import { formatVnMonthLabel } from './timeFilterUtils'
 
 Chart.register(...registerables)
 
@@ -58,40 +59,102 @@ export function DailySeriesChart({ series, loading, onRetry }) {
       chartRef.current.destroy()
     }
 
-    const labels = series.map((d) => fmtShortDate(d.date))
-    const sessionData = series.map((d) => Number(d.sessions || 0))
+    const labels = series.map((d) => formatVnMonthLabel(d.label || fmtShortDate(d.date)))
+    const hasRevenueSeries = series.some((d) => d.revenue !== null && d.revenue !== undefined)
+    const hasPlatformSeries = series.some(
+      (d) => d.platform !== null && d.platform !== undefined && Number(d.platform) > 0
+    )
+    const hasSessionsSeries = series.some(
+      (d) => d.sessions !== null && d.sessions !== undefined && Number(d.sessions) > 0
+    )
+
     const revenueData = series.map((d) => Number(d.revenue || 0))
+    const secondLineData = hasSessionsSeries
+      ? series.map((d) => Number(d.sessions || 0))
+      : series.map((d) => Number(d.platform || 0))
+    const secondLineLabel = hasSessionsSeries ? 'Phiên tư vấn' : 'Thực nhận nền tảng'
     const animDuration = prefersReducedMotion() ? 0 : 240
+
+    const datasets = []
+    if (hasRevenueSeries) {
+      datasets.push({
+        label: 'Doanh thu (VNĐ)',
+        data: revenueData,
+        yAxisID: 'yRevenue',
+        borderColor: '#1a391a',
+        backgroundColor: '#1a391a',
+        borderWidth: 2,
+        pointRadius: 2.5,
+        pointHoverRadius: 4.5,
+        tension: 0.25,
+      })
+    }
+
+    if (hasSessionsSeries || hasPlatformSeries) {
+      datasets.push({
+        label: secondLineLabel,
+        data: secondLineData,
+        yAxisID: hasSessionsSeries ? 'ySessions' : 'yRevenue',
+        borderColor: '#5c8a5e',
+        backgroundColor: '#5c8a5e',
+        borderDash: [4, 3],
+        borderWidth: 2,
+        pointRadius: 2.5,
+        pointHoverRadius: 4.5,
+        tension: 0.25,
+      })
+    }
+
+    const scales = {
+      x: {
+        grid: { display: false },
+        ticks: {
+          color: '#6b746a',
+          maxTicksLimit: 12,
+          font: { size: 11, family: "'Be Vietnam Pro', 'Plus Jakarta Sans', sans-serif" },
+        },
+        border: { color: '#d8ddd6' },
+      },
+    }
+
+    if (hasRevenueSeries || hasPlatformSeries) {
+      scales.yRevenue = {
+        type: 'linear',
+        position: 'left',
+        beginAtZero: true,
+        grid: { color: '#eef1ee' },
+        ticks: {
+          color: '#1a391a',
+          maxTicksLimit: 5,
+          font: { size: 11, family: "'Be Vietnam Pro', 'Plus Jakarta Sans', sans-serif" },
+          callback: (v) => fmtCompactVnd(v),
+        },
+        border: { display: false },
+      }
+    }
+
+    if (hasSessionsSeries && hasRevenueSeries) {
+      scales.ySessions = {
+        type: 'linear',
+        position: 'right',
+        beginAtZero: true,
+        grid: { drawOnChartArea: false },
+        ticks: {
+          color: '#4c754d',
+          maxTicksLimit: 5,
+          precision: 0,
+          font: { size: 11, family: "'Be Vietnam Pro', 'Plus Jakarta Sans', sans-serif" },
+          callback: (v) => `${v}`,
+        },
+        border: { display: false },
+      }
+    }
 
     chartRef.current = new Chart(ctx, {
       type: 'line',
       data: {
         labels,
-        datasets: [
-          {
-            label: 'Doanh thu (VNĐ)',
-            data: revenueData,
-            yAxisID: 'yRevenue',
-            borderColor: '#1a391a',
-            backgroundColor: '#1a391a',
-            borderWidth: 2,
-            pointRadius: 2.5,
-            pointHoverRadius: 4.5,
-            tension: 0.25,
-          },
-          {
-            label: 'Phiên tư vấn',
-            data: sessionData,
-            yAxisID: 'ySessions',
-            borderColor: '#5c8a5e',
-            backgroundColor: '#5c8a5e',
-            borderDash: [4, 3],
-            borderWidth: 2,
-            pointRadius: 2.5,
-            pointHoverRadius: 4.5,
-            tension: 0.25,
-          },
-        ],
+        datasets,
       },
       options: {
         responsive: true,
@@ -120,55 +183,38 @@ export function DailySeriesChart({ series, loading, onRetry }) {
             callbacks: {
               title: (items) => {
                 const idx = items[0]?.dataIndex
-                return fmtFullDate(series[idx]?.date)
+                const item = series[idx]
+                return formatVnMonthLabel(item?.fullLabel || fmtFullDate(item?.date || item?.start))
               },
               label: (context) => {
+                const idx = context.dataIndex
+                const item = series[idx]
                 if (context.dataset.yAxisID === 'yRevenue') {
-                  return ` Doanh thu: ${vnd(context.parsed.y)}`
+                  const lines = [` Doanh thu: ${vnd(context.parsed.y)}`]
+                  if (item?.platform !== undefined && item?.platform !== null) {
+                    lines.push(`   · Thực nhận nền tảng: ${vnd(item.platform)}`)
+                  }
+                  if (item?.subscription !== undefined && item?.consultationGross !== undefined) {
+                    lines.push(
+                      `   · Gói: ${vnd(item.subscription)} | Tư vấn: ${vnd(item.consultationGross)}`
+                    )
+                  }
+                  return lines
                 }
-                return ` Phiên tư vấn: ${Number(context.parsed.y || 0).toLocaleString('vi-VN')} phiên`
+                const lines = [
+                  ` Phiên tư vấn: ${Number(context.parsed.y || 0).toLocaleString('vi-VN')} phiên`,
+                ]
+                if (item?.completed !== undefined && item?.completed !== null) {
+                  lines.push(
+                    `   · Hoàn thành: ${item.completed ?? 0} | Đang diễn ra: ${item.active ?? 0} | Hủy/Hết hạn: ${(item.cancelled ?? 0) + (item.expired ?? 0)}`
+                  )
+                }
+                return lines
               },
             },
           },
         },
-        scales: {
-          x: {
-            grid: { display: false },
-            ticks: {
-              color: '#6b746a',
-              maxTicksLimit: 10,
-              font: { size: 11, family: "'Be Vietnam Pro', 'Plus Jakarta Sans', sans-serif" },
-            },
-            border: { color: '#d8ddd6' },
-          },
-          yRevenue: {
-            type: 'linear',
-            position: 'left',
-            beginAtZero: true,
-            grid: { color: '#eef1ee' },
-            ticks: {
-              color: '#1a391a',
-              maxTicksLimit: 5,
-              font: { size: 11, family: "'Be Vietnam Pro', 'Plus Jakarta Sans', sans-serif" },
-              callback: (v) => fmtCompactVnd(v),
-            },
-            border: { display: false },
-          },
-          ySessions: {
-            type: 'linear',
-            position: 'right',
-            beginAtZero: true,
-            grid: { drawOnChartArea: false },
-            ticks: {
-              color: '#4c754d',
-              maxTicksLimit: 5,
-              precision: 0,
-              font: { size: 11, family: "'Be Vietnam Pro', 'Plus Jakarta Sans', sans-serif" },
-              callback: (v) => `${v}`,
-            },
-            border: { display: false },
-          },
-        },
+        scales,
       },
     })
 
@@ -384,7 +430,8 @@ export function WeekdaySessionsChart({ data, loading, onRetry, dateRangeLabel })
   const isEmpty =
     !loading &&
     Array.isArray(data) &&
-    (data.length === 0 || data.every((d) => Number(d?.sessions || 0) === 0))
+    (data.length === 0 ||
+      data.every((d) => Number(d?.sessions ?? d?.total ?? d?.completed ?? 0) === 0))
 
   useEffect(() => {
     if (loading || isError || isEmpty || !Array.isArray(data) || !canvasRef.current) return
@@ -394,8 +441,8 @@ export function WeekdaySessionsChart({ data, loading, onRetry, dateRangeLabel })
       chartRef.current.destroy()
     }
 
-    const labels = data.map((d) => d.weekday)
-    const values = data.map((d) => Number(d.sessions || 0))
+    const labels = data.map((d) => formatVnMonthLabel(d.label || d.weekday))
+    const values = data.map((d) => Number(d.total ?? d.sessions ?? d.completed ?? 0))
     const animDuration = prefersReducedMotion() ? 0 : 240
 
     const weekdayFullNames = {
@@ -437,12 +484,29 @@ export function WeekdaySessionsChart({ data, loading, onRetry, dateRangeLabel })
             cornerRadius: 4,
             callbacks: {
               title: (items) => {
-                const raw = items[0]?.label
-                const name = weekdayFullNames[raw] || `Thứ: ${raw}`
+                const idx = items[0]?.dataIndex
+                const item = data[idx]
+                const raw = item?.label || item?.weekday || items[0]?.label
+                const name =
+                  weekdayFullNames[raw] ||
+                  (item?.start
+                    ? `${formatVnMonthLabel(raw)} (${fmtFullDate(item.start)})`
+                    : `Kỳ: ${formatVnMonthLabel(raw)}`)
                 return dateRangeLabel ? `${name} · ${dateRangeLabel}` : name
               },
-              label: (context) =>
-                ` Số phiên tư vấn: ${Number(context.parsed.y || 0).toLocaleString('vi-VN')} phiên`,
+              label: (context) => {
+                const idx = context.dataIndex
+                const item = data[idx]
+                const total = Number(context.parsed.y || 0)
+                if (item?.completed !== undefined && item?.completed !== null) {
+                  return [
+                    ` Tổng số phiên: ${total.toLocaleString('vi-VN')} phiên`,
+                    `   · Hoàn thành: ${item.completed ?? 0} | Đang diễn ra: ${item.active ?? 0}`,
+                    `   · Đã hủy: ${item.cancelled ?? 0} | Hết hạn: ${item.expired ?? 0}`,
+                  ]
+                }
+                return ` Số phiên tư vấn: ${total.toLocaleString('vi-VN')} phiên`
+              },
             },
           },
         },
@@ -451,7 +515,9 @@ export function WeekdaySessionsChart({ data, loading, onRetry, dateRangeLabel })
             grid: { display: false },
             ticks: {
               color: '#182018',
-              font: { size: 12, family: "'Be Vietnam Pro', 'Plus Jakarta Sans', sans-serif", weight: '500' },
+              autoSkip: true,
+              maxTicksLimit: 12,
+              font: { size: 11.5, family: "'Be Vietnam Pro', 'Plus Jakarta Sans', sans-serif", weight: '500' },
             },
             border: { color: '#d8ddd6' },
           },
@@ -502,8 +568,8 @@ export function WeekdaySessionsChart({ data, loading, onRetry, dateRangeLabel })
     )
   }
 
-  const summaryText = `Biểu đồ cột số phiên tư vấn theo thứ trong tuần (${dateRangeLabel || 'trong tháng'}): ${data
-    .map((d) => `${d.weekday} (${d.sessions} phiên)`)
+  const summaryText = `Biểu đồ cột số phiên tư vấn (${dateRangeLabel || 'trong kỳ'}): ${data
+    .map((d) => `${d.label || d.weekday} (${d.total ?? d.sessions ?? 0} phiên)`)
     .join(', ')}.`
 
   return (
