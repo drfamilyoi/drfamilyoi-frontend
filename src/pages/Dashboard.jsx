@@ -4,6 +4,8 @@ import {
   getAdminDrugs,
   getAdminReports,
   getDashboard,
+  getDashboardRevenue,
+  getDashboardSessions,
   getPharmacistApplications,
   getPharmacists,
 } from '../services/api'
@@ -15,6 +17,13 @@ import {
   PaymentMethodsChart,
   WeekdaySessionsChart,
 } from '../components/dashboard/RevenueChart'
+import {
+  formatGrowthBadge,
+  formatVnDisplayDate,
+  getVnTodayString,
+  getVnYearMonthString,
+  getVnYearString,
+} from '../components/dashboard/timeFilterUtils'
 import NeedsAttentionTable from '../components/dashboard/PriorityTasks'
 
 function fmtNumber(n) {
@@ -28,6 +37,28 @@ function fmtGrowthShort(pct) {
   if (Number.isNaN(num)) return '—'
   const sign = num >= 0 ? '+' : '−'
   return `${sign}${Math.abs(num).toLocaleString('vi-VN', { maximumFractionDigits: 1 })}%`
+}
+
+function getToneStyle(tone) {
+  if (tone === 'positive') {
+    return {
+      backgroundColor: '#edf7ee',
+      color: '#1a591d',
+      borderColor: '#c8e6c9',
+    }
+  }
+  if (tone === 'negative') {
+    return {
+      backgroundColor: '#fef2f2',
+      color: '#991b1b',
+      borderColor: '#fecaca',
+    }
+  }
+  return {
+    backgroundColor: 'var(--pale)',
+    color: 'var(--forest)',
+    borderColor: 'var(--line)',
+  }
 }
 
 function fmtUtcDate(d) {
@@ -158,6 +189,134 @@ export default function Dashboard({ navigate }) {
   const [error, setError] = useState(null)
   const [updatedAt, setUpdatedAt] = useState(() => cachedDashboardState?.updatedAt ?? null)
 
+  // Time filter states cho Phiên tư vấn (day | week | month | year) & Doanh thu (month | year)
+  const todayVn = useMemo(() => getVnTodayString(), [])
+  const currentYearMonth = useMemo(() => getVnYearMonthString(), [])
+  const currentYear = useMemo(() => getVnYearString(), [])
+
+  const [sessionGranularity, setSessionGranularity] = useState('day')
+  const [sessionAnchor, setSessionAnchor] = useState(() => getVnTodayString())
+  const [sessionsFiltered, setSessionsFiltered] = useState(null)
+  const [sessionsFilterLoading, setSessionsFilterLoading] = useState(false)
+
+  const [revenueGranularity, setRevenueGranularity] = useState('month')
+  const [revenueAnchor, setRevenueAnchor] = useState(() => getVnYearMonthString())
+  const [revenueFiltered, setRevenueFiltered] = useState(null)
+  const [revenueFilterLoading, setRevenueFilterLoading] = useState(false)
+
+  // Chuẩn hóa và bảo đảm anchor luôn hợp lệ YYYY-MM-DD theo quy định GET /admin/dashboard/sessions
+  const cleanSessionAnchor = useMemo(() => {
+    let a = sessionAnchor
+    if (!a || typeof a !== 'string') return todayVn
+    // Định dạng YYYY-MM-DD
+    if (/^\d{4}-\d{2}-\d{2}$/.test(a)) {
+      return a > todayVn ? todayVn : a
+    }
+    // Định dạng YYYY-MM
+    if (/^\d{4}-\d{2}$/.test(a)) {
+      const clamped = a > currentYearMonth ? currentYearMonth : a
+      return clamped === currentYearMonth ? todayVn : `${clamped}-01`
+    }
+    // Định dạng YYYY
+    if (/^\d{4}$/.test(a)) {
+      const clamped = a > currentYear ? currentYear : a
+      return clamped === currentYear ? todayVn : `${clamped}-12-31`
+    }
+    return todayVn
+  }, [sessionAnchor, todayVn, currentYearMonth, currentYear])
+
+  // Chuẩn hóa anchor doanh thu (month -> YYYY-MM, year -> YYYY) theo GET /admin/dashboard/revenue
+  const cleanRevenueAnchor = useMemo(() => {
+    if (revenueGranularity === 'year') {
+      const y = revenueAnchor?.slice(0, 4) || currentYear
+      return y > currentYear ? currentYear : y
+    }
+    const ym = revenueAnchor?.slice(0, 7) || currentYearMonth
+    return ym > currentYearMonth ? currentYearMonth : ym
+  }, [revenueAnchor, revenueGranularity, currentYear, currentYearMonth])
+
+  const handleSessionGranularityChange = useCallback((newGranularity) => {
+    setSessionGranularity(newGranularity)
+  }, [])
+
+  const handleRevenueGranularityChange = useCallback(
+    (newGranularity) => {
+      setRevenueGranularity(newGranularity)
+      if (newGranularity === 'year') {
+        const y = revenueAnchor?.slice(0, 4) || currentYear
+        setRevenueAnchor(y > currentYear ? currentYear : y)
+      } else {
+        const y = revenueAnchor?.slice(0, 4) || currentYear
+        if (y === currentYear) {
+          setRevenueAnchor(currentYearMonth)
+        } else if (y < currentYear) {
+          setRevenueAnchor(`${y}-12`)
+        } else {
+          setRevenueAnchor(currentYearMonth)
+        }
+      }
+    },
+    [revenueAnchor, currentYear, currentYearMonth]
+  )
+
+  // Gọi độc lập GET /admin/dashboard/sessions khi đổi bộ lọc phiên tư vấn
+  useEffect(() => {
+    let active = true
+    Promise.resolve().then(() => {
+      if (!active) return
+      setSessionsFilterLoading(true)
+      getDashboardSessions({
+        granularity: sessionGranularity,
+        anchor: cleanSessionAnchor,
+      })
+        .then((res) => {
+          if (!active) return
+          if (res && Array.isArray(res.buckets)) {
+            setSessionsFiltered(res)
+          }
+        })
+        .catch(() => {
+          if (!active) return
+          setSessionsFiltered(null)
+        })
+        .finally(() => {
+          if (active) setSessionsFilterLoading(false)
+        })
+    })
+    return () => {
+      active = false
+    }
+  }, [sessionGranularity, cleanSessionAnchor])
+
+  // Gọi độc lập GET /admin/dashboard/revenue khi đổi bộ lọc doanh thu
+  useEffect(() => {
+    let active = true
+    Promise.resolve().then(() => {
+      if (!active) return
+      setRevenueFilterLoading(true)
+      getDashboardRevenue({
+        granularity: revenueGranularity,
+        anchor: cleanRevenueAnchor,
+      })
+        .then((res) => {
+          if (!active) return
+          if (res && Array.isArray(res.buckets)) {
+            setRevenueFiltered(res)
+          }
+        })
+        .catch(() => {
+          if (!active) return
+          setRevenueFiltered(null)
+        })
+        .finally(() => {
+          if (active) setRevenueFilterLoading(false)
+        })
+    })
+    return () => {
+      active = false
+    }
+  }, [revenueGranularity, cleanRevenueAnchor])
+
   const loadDashboard = useCallback(async () => {
     setLoading(true)
     setQueueLoading(true)
@@ -263,17 +422,85 @@ export default function Dashboard({ navigate }) {
       ? `${fmtNumber(pharmacistsCard.onDuty)} dược sĩ đang trực tuyến`
       : 'Đang trực tuyến: —'
 
-  const sessionsGrowth = fmtGrowthShort(sessionsCard?.growthPercent)
+  const activeSessionsTotal = sessionsFiltered?.total ?? sessionsCard?.total
+  const activeSessionsGrowth = fmtGrowthShort(
+    sessionsFiltered ? sessionsFiltered.growthPercent : sessionsCard?.growthPercent
+  )
   const sessionsDetail =
-    sessionsGrowth !== '—'
-      ? `${sessionsGrowth} so với tháng trước`
+    activeSessionsGrowth !== '—'
+      ? `${activeSessionsGrowth} so với kỳ trước`
+      : sessionsFiltered?.previousTotal !== undefined
+      ? `Kỳ trước: ${fmtNumber(sessionsFiltered.previousTotal)} phiên`
       : 'So với tháng trước: —'
 
-  const revenueGrowth = fmtGrowthShort(revenueCard?.growthPercent)
+  const activeRevenueTotal = revenueFiltered?.total ?? revenueCard?.total
+  const activeRevenueGrowth = fmtGrowthShort(
+    revenueFiltered ? revenueFiltered.growthPercent : revenueCard?.growthPercent
+  )
   const revenueDetail =
-    revenueGrowth !== '—'
-      ? `${revenueGrowth} so với tháng trước`
+    activeRevenueGrowth !== '—'
+      ? `${activeRevenueGrowth} so với kỳ trước`
+      : revenueFiltered?.previousTotal !== undefined
+      ? `Kỳ trước: ${vnd(revenueFiltered.previousTotal)}`
       : 'So với tháng trước: —'
+
+  const sessionsGrowthMeta = useMemo(() => {
+    return formatGrowthBadge(
+      sessionsFiltered ? sessionsFiltered.growthPercent : sessionsCard?.growthPercent
+    )
+  }, [sessionsFiltered, sessionsCard?.growthPercent])
+
+  const revenueGrowthMeta = useMemo(() => {
+    return formatGrowthBadge(
+      revenueFiltered ? revenueFiltered.growthPercent : revenueCard?.growthPercent
+    )
+  }, [revenueFiltered, revenueCard?.growthPercent])
+
+  // Dữ liệu cho biểu đồ Doanh thu (Hàng 2): ĐỘC LẬP HOÀN TOÀN, chỉ phụ thuộc vào revenueFiltered
+  const revenueChartSeries = useMemo(() => {
+    if (Array.isArray(revenueFiltered?.buckets) && revenueFiltered.buckets.length > 0) {
+      return revenueFiltered.buckets.map((b) => ({
+        date: b.start,
+        start: b.start,
+        label: b.label,
+        fullLabel: b.label,
+        revenue: Number(b.total || 0),
+        platform: Number(b.platform || 0),
+        subscription: Number(b.subscription || 0),
+        consultationGross: Number(b.consultationGross || 0),
+        consultationCommission: Number(b.consultationCommission || 0),
+      }))
+    }
+
+    return Array.isArray(data?.dailySeries) ? data.dailySeries : null
+  }, [data?.dailySeries, revenueFiltered])
+
+  const yearOptions = useMemo(() => {
+    const y = Number(currentYear) || new Date().getFullYear()
+    return Array.from({ length: 5 }).map((_, i) => String(y - i))
+  }, [currentYear])
+
+  const monthOptions = useMemo(() => {
+    const options = []
+    const now = new Date()
+    const curY = Number(currentYear) || now.getFullYear()
+    const curM = Number(currentYearMonth.split('-')[1]) || now.getMonth() + 1
+
+    for (let i = 0; i < 24; i++) {
+      let m = curM - i
+      let y = curY
+      while (m <= 0) {
+        m += 12
+        y -= 1
+      }
+      const mm = String(m).padStart(2, '0')
+      options.push({
+        value: `${y}-${mm}`,
+        label: `Tháng ${m}/${y}`,
+      })
+    }
+    return options
+  }, [currentYear, currentYearMonth])
 
   return (
     <div className="dash-page">
@@ -320,42 +547,106 @@ export default function Dashboard({ navigate }) {
         />
 
         <StatCard
-          loading={loading}
-          error={hasDataOrError || (!loading && sessionsCard === null)}
+          loading={loading && !sessionsFiltered}
+          error={hasDataOrError || (!loading && sessionsCard === null && !sessionsFiltered)}
           label="Phiên tư vấn"
-          value={fmtNumber(sessionsCard?.total)}
+          value={fmtNumber(activeSessionsTotal)}
           detail={sessionsDetail}
         />
 
         <StatCard
-          loading={loading}
-          error={hasDataOrError || (!loading && revenueCard === null)}
+          loading={loading && !revenueFiltered}
+          error={hasDataOrError || (!loading && revenueCard === null && !revenueFiltered)}
           label="Doanh thu"
-          value={vnd(revenueCard?.total)}
+          value={vnd(activeRevenueTotal)}
           detail={revenueDetail}
         />
       </section>
 
-      {/* ── HÀNG 2: Biểu đồ đường (phiên & doanh thu theo ngày) + Biểu đồ tròn (phương thức thanh toán) ── */}
+      {/* ── HÀNG 2: Biểu đồ đường (phiên & doanh thu) + Biểu đồ tròn (phương thức thanh toán) ── */}
       <section
         className="dashboard-grid dash-row-2"
-        aria-label="Biểu đồ biến động theo ngày và phương thức thanh toán"
+        aria-label="Biểu đồ biến động doanh thu và phương thức thanh toán"
       >
         <article className="panel dash-panel">
-          <div className="dash-panel-head">
+          <div className="dash-panel-head" style={{ flexWrap: 'wrap', gap: 10 }}>
             <div>
-              <h2>Phiên tư vấn và doanh thu theo ngày</h2>
+              <h2>Phiên tư vấn và doanh thu</h2>
               <p className="dash-panel-sub">
-                Biến động số phiên và doanh thu thực thu theo ngày trong tháng
+                Biến động số phiên và doanh thu thực thu theo kỳ
               </p>
             </div>
-            {!loading && revenueCard?.total !== undefined && revenueCard?.total !== null && (
-              <strong className="dash-panel-kpi">{vnd(revenueCard.total)}</strong>
-            )}
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <div className="dash-seg-control" role="tablist" aria-label="Chọn kỳ doanh thu">
+                {[
+                  { key: 'month', label: 'Tháng', tip: 'Xem doanh thu theo từng tháng (cửa sổ 12 tháng gần nhất)' },
+                  { key: 'year', label: 'Năm', tip: 'Xem doanh thu theo từng năm (cửa sổ 5 năm gần nhất)' },
+                ].map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    role="tab"
+                    title={opt.tip}
+                    aria-selected={revenueGranularity === opt.key}
+                    className={`dash-seg-btn ${revenueGranularity === opt.key ? 'active' : ''}`}
+                    onClick={() => handleRevenueGranularityChange(opt.key)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="dash-anchor-picker">
+                {revenueGranularity === 'month' ? (
+                  <select
+                    value={cleanRevenueAnchor}
+                    title="Chọn tháng mốc kết thúc cửa sổ 12 tháng (tối đa tháng hiện tại)"
+                    onChange={(e) => {
+                      const v = e.target.value
+                      if (v && v <= currentYearMonth) setRevenueAnchor(v)
+                    }}
+                    aria-label="Chọn tháng mốc doanh thu"
+                  >
+                    {monthOptions.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <select
+                    value={cleanRevenueAnchor}
+                    title="Chọn năm mốc kết thúc cửa sổ 5 năm (tối đa năm hiện tại)"
+                    onChange={(e) => {
+                      const v = e.target.value
+                      if (v && v <= currentYear) setRevenueAnchor(v)
+                    }}
+                    aria-label="Chọn năm mốc doanh thu"
+                  >
+                    {yearOptions.map((y) => (
+                      <option key={y} value={y}>
+                        Năm {y}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+              {!loading && activeRevenueTotal !== undefined && activeRevenueTotal !== null && (
+                <strong
+                  className="dash-panel-kpi"
+                  title={`Tổng doanh thu trong cửa sổ (${revenueGranularity === 'year' ? '5 năm' : '12 tháng'})`}
+                >
+                  {vnd(activeRevenueTotal)}
+                </strong>
+              )}
+            </div>
           </div>
+
           <DailySeriesChart
-            series={hasDataOrError ? null : data?.dailySeries ?? null}
-            loading={loading}
+            series={hasDataOrError && !revenueChartSeries ? null : revenueChartSeries ?? null}
+            loading={loading && !revenueChartSeries && revenueFilterLoading}
             onRetry={loadDashboard}
           />
         </article>
@@ -377,24 +668,111 @@ export default function Dashboard({ navigate }) {
         </article>
       </section>
 
-      {/* ── HÀNG 3: Biểu đồ cột (phiên theo thứ) + Bảng Cần xử lý (Dược thư, Khiếu nại, Duyệt dược sĩ) ── */}
+      {/* ── HÀNG 3: Biểu đồ cột (phiên tư vấn) + Bảng Cần xử lý (Dược thư, Khiếu nại, Duyệt dược sĩ) ── */}
       <section
         className="dashboard-grid dash-row-3"
-        aria-label="Phân bổ theo thứ và danh sách việc cần xử lý"
+        aria-label="Phân bổ phiên tư vấn và danh sách việc cần xử lý"
       >
         <article className="panel dash-panel">
-          <div className="dash-panel-head">
+          <div className="dash-panel-head" style={{ flexWrap: 'wrap', gap: 8 }}>
             <div>
-              <h2>Phiên tư vấn theo thứ trong tuần</h2>
-              <p className="dash-panel-sub">Phân bổ số phiên tư vấn từ Thứ hai đến Chủ nhật</p>
+              <h2>Phiên tư vấn theo kỳ</h2>
+              <p className="dash-panel-sub">Phân bổ số phiên tư vấn theo cửa sổ thời gian</p>
             </div>
-            <span className="dash-period-badge">{period.weekRangeLabel}</span>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <div className="dash-seg-control" role="tablist" aria-label="Chọn kỳ phiên tư vấn">
+                {[
+                  { key: 'day', label: 'Ngày', tip: 'Xem phiên tư vấn theo từng ngày (cửa sổ 30 ngày gần nhất)' },
+                  { key: 'week', label: 'Tuần', tip: 'Xem phiên tư vấn theo từng tuần (cửa sổ 12 tuần, Thứ 2 đến Chủ nhật)' },
+                  { key: 'month', label: 'Tháng', tip: 'Xem phiên tư vấn theo từng tháng (cửa sổ 12 tháng gần nhất)' },
+                  { key: 'year', label: 'Năm', tip: 'Xem phiên tư vấn theo từng năm (cửa sổ 5 năm gần nhất)' },
+                ].map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    role="tab"
+                    title={opt.tip}
+                    aria-selected={sessionGranularity === opt.key}
+                    className={`dash-seg-btn ${sessionGranularity === opt.key ? 'active' : ''}`}
+                    onClick={() => handleSessionGranularityChange(opt.key)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="dash-anchor-picker">
+                {sessionGranularity === 'day' || sessionGranularity === 'week' ? (
+                  <input
+                    type="date"
+                    value={cleanSessionAnchor}
+                    max={todayVn}
+                    title={`Chọn ngày mốc kết thúc cửa sổ ${
+                      sessionGranularity === 'week' ? '12 tuần' : '30 ngày'
+                    } (tối đa hôm nay)`}
+                    onChange={(e) => {
+                      const v = e.target.value
+                      if (v && v <= todayVn) setSessionAnchor(v)
+                    }}
+                    aria-label="Chọn ngày mốc phiên tư vấn"
+                  />
+                ) : sessionGranularity === 'month' ? (
+                  <select
+                    value={cleanSessionAnchor.slice(0, 7) || currentYearMonth}
+                    title="Chọn tháng mốc kết thúc cửa sổ 12 tháng (tối đa tháng hiện tại)"
+                    onChange={(e) => {
+                      const v = e.target.value
+                      if (v && v <= currentYearMonth) {
+                        setSessionAnchor(v === currentYearMonth ? todayVn : `${v}-01`)
+                      }
+                    }}
+                    aria-label="Chọn tháng mốc phiên tư vấn"
+                  >
+                    {monthOptions.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <select
+                    value={cleanSessionAnchor.slice(0, 4) || currentYear}
+                    title="Chọn năm mốc kết thúc cửa sổ 5 năm (tối đa năm hiện tại)"
+                    onChange={(e) => {
+                      const y = e.target.value
+                      if (y && y <= currentYear) {
+                        setSessionAnchor(y === currentYear ? todayVn : `${y}-12-31`)
+                      }
+                    }}
+                    aria-label="Chọn năm mốc phiên tư vấn"
+                  >
+                    {yearOptions.map((y) => (
+                      <option key={y} value={y}>
+                        Năm {y}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            </div>
           </div>
+
           <WeekdaySessionsChart
-            data={hasDataOrError ? null : data?.sessionsByWeekday ?? null}
-            loading={loading}
+            data={
+              sessionsFiltered?.buckets && sessionsFiltered.buckets.length > 0
+                ? sessionsFiltered.buckets
+                : hasDataOrError
+                ? null
+                : data?.sessionsByWeekday ?? null
+            }
+            loading={loading && !sessionsFiltered && sessionsFilterLoading}
             onRetry={loadDashboard}
-            dateRangeLabel={period.weekRangeLabel}
+            dateRangeLabel={
+              sessionsFiltered?.from && sessionsFiltered?.to
+                ? `${formatVnDisplayDate(sessionsFiltered.from)} – ${formatVnDisplayDate(sessionsFiltered.to)}`
+                : period.weekRangeLabel
+            }
           />
         </article>
 

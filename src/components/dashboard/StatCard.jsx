@@ -10,9 +10,28 @@ export default function StatCard({
   danger = false,
   loading = false,
   error = false,
+  headerRight = null,
 }) {
   return (
-    <article className={`stat dash-stat${danger ? ' danger' : ''}`} aria-busy={loading}>
+    <article
+      className={`stat dash-stat${danger ? ' danger' : ''}`}
+      style={{ position: 'relative' }}
+      aria-busy={loading}
+    >
+      {headerRight && (
+        <div
+          style={{
+            position: 'absolute',
+            top: 12,
+            right: 14,
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 4,
+          }}
+        >
+          {headerRight}
+        </div>
+      )}
       <small>{label}</small>
       {loading ? (
         <>

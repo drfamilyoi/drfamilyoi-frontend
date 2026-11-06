@@ -61,6 +61,20 @@ api.interceptors.response.use(
 export const getDashboard = () => api.get('/admin/dashboard')
 export const getDashboardStats = getDashboard
 
+export const getDashboardSessions = (params = {}) => {
+  const cleanParams = Object.fromEntries(
+    Object.entries(params).filter(([, v]) => v !== '' && v !== undefined && v !== null)
+  )
+  return api.get('/admin/dashboard/sessions', { params: cleanParams })
+}
+
+export const getDashboardRevenue = (params = {}) => {
+  const cleanParams = Object.fromEntries(
+    Object.entries(params).filter(([, v]) => v !== '' && v !== undefined && v !== null)
+  )
+  return api.get('/admin/dashboard/revenue', { params: cleanParams })
+}
+
 export const getPharmacistApplications = async (params = {}) => {
   // If status is ALL or empty, backend defaultValue is PENDING, so we fetch all statuses in parallel
   if (!params.status || params.status === 'ALL') {
