@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, Check, RefreshCcw, WalletCards } from 'lucide-react'
-import { getPayout, getPayouts, recordPayoutPaid } from '../services/api'
+import { approvePayout, getPayout, getPayouts, recordPayoutPaid } from '../services/api'
 import { Drawer, ErrorStrip, Pager, Rows, Status } from '../components/finance/financeUi'
 import { dateTime, day, monthLabel, vnd } from '../components/finance/finance'
 
@@ -42,6 +42,20 @@ export default function Payouts() {
     getPayout(id)
       .then(setDetail)
       .catch((e) => setError(e.message))
+
+  const approve = async () => {
+    setSaving(true)
+    try {
+      const updated = await approvePayout(detail.id)
+      setDetail(updated)
+      setToast('Đã duyệt bảng lương, hệ thống đang chuyển khoản.')
+      load()
+    } catch (e) {
+      setError(e.message || 'Duyệt không thành công.')
+    } finally {
+      setSaving(false)
+    }
+  }
 
   const record = async () => {
     setSaving(true)
@@ -198,7 +212,11 @@ export default function Payouts() {
           title={`${monthLabel(detail.period)} · DS. ${detail.pharmacist?.full_name || ''}`}
           onClose={() => !saving && setDetail(null)}
           actions={
-            detail.status === 'PAID' ? null : (
+            detail.status === 'PENDING_APPROVAL' ? (
+              <button type="button" className="btn" disabled={saving || !bank} onClick={approve}>
+                Duyệt bảng lương
+              </button>
+            ) : detail.status === 'PAID' ? null : (
               <button type="button" className="btn" disabled={!bank} onClick={() => setConfirming(true)}>
                 <Check className="icon-sm" aria-hidden="true" /> Ghi nhận đã trả
               </button>
