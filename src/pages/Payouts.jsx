@@ -29,8 +29,12 @@ export default function Payouts() {
       .then((r) => live && (setData(r), setError(null)))
       .catch((e) => live && setError(e.message || 'Không tải được danh sách chi trả.'))
     // Băng nhắc quá hạn (UC-90) không phụ thuộc bộ lọc đang chọn.
-    getPayouts({ status: 'OVERDUE', size: 100 })
-      .then((r) => live && setOverdue({ count: r.total, sum: (r.content || []).reduce((a, p) => a + Number(p.amount_vnd || 0), 0) }))
+    getPayouts({ size: 100 })
+      .then((r) => {
+        if (!live) return
+        const late = (r.content || []).filter((p) => p.display_status === 'OVERDUE')
+        setOverdue({ count: late.length, sum: late.reduce((a, p) => a + Number(p.amount_vnd || 0), 0) })
+      })
       .catch(() => live && setOverdue(null))
     return () => {
       live = false
@@ -143,8 +147,9 @@ export default function Payouts() {
             aria-label="Lọc theo trạng thái"
           >
             <option value="">Tất cả trạng thái</option>
-            <option value="PENDING">Chờ trả</option>
-            <option value="OVERDUE">Quá hạn</option>
+            <option value="PENDING_APPROVAL">Chờ duyệt</option>
+            <option value="PROCESSING">Đang chuyển</option>
+            <option value="FAILED">Lỗi chuyển</option>
             <option value="PAID">Đã trả</option>
           </select>
         </div>
