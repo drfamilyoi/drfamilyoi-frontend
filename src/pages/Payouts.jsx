@@ -1,23 +1,28 @@
 import { useEffect, useState } from 'react'
-import { AlertTriangle, Check, RefreshCcw, WalletCards } from 'lucide-react'
-import { approvePayout, getPayout, getPayouts, recordPayoutPaid } from '../services/api'
+import { RefreshCcw } from 'lucide-react'
+import { approvePayout, getPayout, getPayouts, retryPayout } from '../services/api'
 import { Drawer, ErrorStrip, Pager, Rows, Status } from '../components/finance/financeUi'
-import { dateTime, day, monthLabel, vnd } from '../components/finance/finance'
+import { dateTime, monthLabel, vnd } from '../components/finance/finance'
+
+const EARNING_KIND = {
+  CONSULTATION: 'Tư vấn lẻ',
+  PLAN_CALL: 'Cuộc gọi gói',
+  KPI_BONUS: 'Thưởng KPI',
+  REVERSAL: 'Hoàn tiền',
+  ADJUSTMENT: 'Điều chỉnh',
+}
 
 /**
- * Chi trả dược sĩ (DFOI-17, UC-87/88/90). Hệ thống chốt mỗi kỳ vào ngày 01 (30.000₫ mỗi phiên có
- * cuộc gọi kết nối từ 1 phút), hạn trả ngày 05. Admin chuyển khoản thủ công vào tài khoản ĐÃ XÁC
- * MINH rồi "Ghi nhận đã trả" — một lần, có lưu người ghi nhận và bản chụp tài khoản; quá hạn tô đỏ.
+ * Chi trả dược sĩ (DFOI-17, DFOI-309, DFOI-379). Hệ thống lập bảng lương hằng tháng từ ngày 05 ở
+ * trạng thái Chờ duyệt; Admin duyệt để hệ thống chuyển khoản vào tài khoản đã xác minh, hoặc thử lại khi lỗi.
  */
 export default function Payouts() {
   const [period, setPeriod] = useState('')
   const [status, setStatus] = useState('')
   const [page, setPage] = useState(0)
   const [data, setData] = useState(null)
-  const [overdue, setOverdue] = useState(null)
   const [error, setError] = useState(null)
   const [detail, setDetail] = useState(null)
-  const [confirming, setConfirming] = useState(false)
   const [saving, setSaving] = useState(false)
   const [toast, setToast] = useState(null)
 
@@ -28,14 +33,6 @@ export default function Payouts() {
     getPayouts({ period, status, page, size: 20 })
       .then((r) => live && (setData(r), setError(null)))
       .catch((e) => live && setError(e.message || 'Không tải được danh sách chi trả.'))
-    // Băng nhắc quá hạn (UC-90) không phụ thuộc bộ lọc đang chọn.
-    getPayouts({ size: 100 })
-      .then((r) => {
-        if (!live) return
-        const late = (r.content || []).filter((p) => p.display_status === 'OVERDUE')
-        setOverdue({ count: late.length, sum: late.reduce((a, p) => a + Number(p.amount_vnd || 0), 0) })
-      })
-      .catch(() => live && setOverdue(null))
     return () => {
       live = false
     }
@@ -61,40 +58,29 @@ export default function Payouts() {
     }
   }
 
-  const record = async () => {
+  const retry = async () => {
     setSaving(true)
     try {
-      const updated = await recordPayoutPaid(detail.id)
+      const updated = await retryPayout(detail.id)
       setDetail(updated)
-      setToast(`Đã ghi nhận trả ${vnd(updated.amount_vnd)} cho DS. ${updated.pharmacist?.full_name || ''}.`)
-      setConfirming(false)
+      setToast('Đã thử chuyển khoản lại.')
       load()
     } catch (e) {
-      setError(e.message || 'Ghi nhận không thành công.')
-      setConfirming(false)
+      setError(e.message || 'Thử lại không thành công.')
     } finally {
       setSaving(false)
     }
   }
 
   const rows = data?.content || []
-  const bank = detail?.verifiedBank
-  const snapshot = detail?.bank_snapshot
-  // Ảnh VietQR để quét bằng ứng dụng ngân hàng, số tiền và nội dung điền sẵn.
-  // ponytail: dùng img.vietqr.io — gửi số tài khoản nhận (thông tin công khai của người nhận) ra ngoài;
-  // đổi sang thư viện qrcode + dựng chuỗi EMV nếu không chấp nhận được.
-  const qr =
-    bank?.bank_bin && bank?.account_number && detail?.status !== 'PAID'
-      ? `https://img.vietqr.io/image/${bank.bank_bin}-${bank.account_number}-compact2.png?amount=${detail.amount_vnd}` +
-        `&addInfo=${encodeURIComponent(`DrFamilyOi ${monthLabel(detail.period)}`)}&accountName=${encodeURIComponent(bank.account_holder_name || '')}`
-      : null
+  const bank = detail?.bank_snapshot
 
   return (
     <>
       <header className="page-header">
         <div>
           <h1>Chi trả dược sĩ</h1>
-          <p>Chốt ngày 01 hằng tháng, hạn trả ngày 05. Chuyển khoản thủ công rồi ghi nhận đã trả.</p>
+          <p>Lập bảng lương từ ngày 05 hằng tháng. Duyệt bảng lương để hệ thống chuyển khoản hoặc thử lại khi lỗi.</p>
         </div>
         <div className="header-actions">
           <button type="button" className="btn secondary" onClick={load}>
@@ -109,18 +95,6 @@ export default function Payouts() {
           <button type="button" onClick={() => setToast(null)} style={{ background: 'transparent', border: 0, color: 'inherit' }}>
             ✕
           </button>
-        </div>
-      )}
-
-      {overdue?.count > 0 && (
-        <div className="alert-strip danger" role="alert" style={{ marginBottom: 16 }}>
-          <WalletCards />
-          <p>
-            <strong>
-              {overdue.count} khoản quá hạn · {vnd(overdue.sum)}
-            </strong>
-            <small>Hệ thống nhắc mỗi ngày cho tới khi được ghi nhận là Đã trả.</small>
-          </p>
         </div>
       )}
 
@@ -159,9 +133,8 @@ export default function Payouts() {
               <tr>
                 <th>DƯỢC SĨ</th>
                 <th>KỲ</th>
-                <th style={{ textAlign: 'right' }}>PHIÊN × ĐƠN GIÁ</th>
+                <th>TÀI KHOẢN NHẬN</th>
                 <th style={{ textAlign: 'right' }}>SỐ TIỀN</th>
-                <th>HẠN TRẢ</th>
                 <th>TRẠNG THÁI</th>
                 <th style={{ textAlign: 'right' }}>THAO TÁC</th>
               </tr>
@@ -169,36 +142,51 @@ export default function Payouts() {
             <tbody>
               {rows.length === 0 ? (
                 <tr>
-                  <td colSpan={7}>
+                  <td colSpan={6}>
                     <div className="empty" style={{ height: 'auto', padding: 28 }}>
                       <strong>{data ? 'Không có khoản chi trả nào' : 'Đang tải…'}</strong>
-                      {data && <span>Kỳ được chốt tự động vào ngày 01 cho các dược sĩ có phiên tính tiền.</span>}
+                      {data && <span>Bảng lương được lập tự động từ ngày 05 cho các dược sĩ có thu nhập trong kỳ.</span>}
                     </div>
                   </td>
                 </tr>
               ) : (
                 rows.map((p) => {
-                  const late = p.display_status === 'OVERDUE'
+                  const b = p.bank_snapshot
                   return (
-                    <tr key={p.id} style={late ? { background: 'var(--redp)' } : undefined}>
+                    <tr key={p.id}>
                       <td>
                         <strong>DS. {p.pharmacist?.full_name || '—'}</strong>
                         <small className="block">{p.pharmacist?.email}</small>
                       </td>
                       <td>{monthLabel(p.period)}</td>
-                      <td style={{ textAlign: 'right' }}>
-                        {p.payable_calls} × {vnd(p.rate_vnd)}
-                      </td>
-                      <td style={{ textAlign: 'right' }}>
-                        <strong className={late ? 'red-text' : ''}>{vnd(p.amount_vnd)}</strong>
-                      </td>
-                      <td className={late ? 'red-text' : ''}>{day(p.due_date)}</td>
                       <td>
-                        <Status value={p.display_status} payout />
+                        {b ? (
+                          <>
+                            <span>{b.bankName || b.bank_name || '—'}</span>
+                            <small className="block">
+                              {b.accountNumber || b.account_number}
+                              {b.accountHolderName || b.account_holder_name ? ` · ${b.accountHolderName || b.account_holder_name}` : ''}
+                            </small>
+                          </>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        <strong>{vnd(p.net_vnd)}</strong>
+                      </td>
+                      <td>
+                        <Status value={p.status} payout />
+                        {p.failure_reason && (
+                          <small className="block red-text">
+                            {p.failure_reason}
+                            {p.attempts ? ` (${p.attempts} lần)` : ''}
+                          </small>
+                        )}
                       </td>
                       <td style={{ textAlign: 'right' }}>
                         <button type="button" className="link green" onClick={() => open(p.id)}>
-                          {p.status === 'PAID' ? 'Chi tiết' : 'Chi trả'}
+                          {p.status === 'PENDING_APPROVAL' ? 'Duyệt' : p.status === 'FAILED' ? 'Thử lại' : 'Chi tiết'}
                         </button>
                       </td>
                     </tr>
@@ -218,55 +206,46 @@ export default function Payouts() {
           onClose={() => !saving && setDetail(null)}
           actions={
             detail.status === 'PENDING_APPROVAL' ? (
-              <button type="button" className="btn" disabled={saving || !bank} onClick={approve}>
-                Duyệt bảng lương
+              <button type="button" className="btn" disabled={saving} onClick={approve}>
+                {saving ? 'Đang duyệt…' : 'Duyệt bảng lương'}
               </button>
-            ) : detail.status === 'PAID' ? null : (
-              <button type="button" className="btn" disabled={!bank} onClick={() => setConfirming(true)}>
-                <Check className="icon-sm" aria-hidden="true" /> Ghi nhận đã trả
+            ) : detail.status === 'FAILED' ? (
+              <button type="button" className="btn" disabled={saving} onClick={retry}>
+                {saving ? 'Đang thử lại…' : 'Thử lại'}
               </button>
-            )
+            ) : null
           }
         >
           <Rows
             rows={[
-              ['Phiên tính tiền', `${detail.payable_calls} phiên`],
-              ['Đơn giá (lúc chốt)', `${vnd(detail.rate_vnd)} / phiên`],
-              ['Số tiền', <strong key="a">{vnd(detail.amount_vnd)}</strong>],
-              ['Hạn trả', day(detail.due_date)],
-              ['Trạng thái', <Status key="s" value={detail.display_status} payout />],
+              ['Tổng thu nhập (gross)', vnd(detail.gross_vnd)],
+              [
+                'Khấu trừ nền tảng',
+                detail.commission_rate != null
+                  ? `${vnd(detail.commission_vnd)} (${Math.round(Number(detail.commission_rate) * 100)}%)`
+                  : vnd(detail.commission_vnd),
+              ],
+              ['Thực nhận (net)', <strong key="a">{vnd(detail.net_vnd)}</strong>],
+              ['Trạng thái', <Status key="s" value={detail.status} payout />],
+              detail.attempts > 0 ? ['Số lần thử chuyển', `${detail.attempts} lần`] : null,
+              detail.failure_reason ? ['Lý do lỗi', <span key="f" className="red-text">{detail.failure_reason}</span>] : null,
+              detail.next_attempt_at ? ['Thử lại lúc', dateTime(detail.next_attempt_at)] : null,
               detail.status === 'PAID' ? ['Đã trả lúc', dateTime(detail.paid_at)] : null,
-              detail.status === 'PAID' ? ['Người ghi nhận', detail.recordedByName] : null,
+              detail.gateway_ref ? ['Mã tham chiếu cổng', detail.gateway_ref] : null,
             ]}
           />
 
           <div className="kicker">{detail.status === 'PAID' ? 'ĐÃ CHUYỂN VÀO' : 'TÀI KHOẢN ĐÃ XÁC MINH'}</div>
-          {detail.status === 'PAID' && snapshot ? (
+          {bank ? (
             <Rows
               rows={[
-                ['Ngân hàng', snapshot.bank_name],
-                ['Số tài khoản', snapshot.account_number],
-                ['Chủ tài khoản', snapshot.account_holder_name],
+                ['Ngân hàng', bank.bankName || bank.bank_name],
+                ['Mã BIN', bank.bankBin || bank.bank_bin],
+                ['Số tài khoản', bank.accountNumber || bank.account_number],
+                ['Chủ tài khoản', bank.accountHolderName || bank.account_holder_name],
+                bank.verifiedAt || bank.verified_at ? ['Xác minh lúc', dateTime(bank.verifiedAt || bank.verified_at)] : null,
               ]}
             />
-          ) : bank ? (
-            <>
-              <Rows
-                rows={[
-                  ['Ngân hàng', bank.bank_name],
-                  ['Số tài khoản', bank.account_number],
-                  ['Chủ tài khoản', bank.account_holder_name],
-                  ['Xác minh lúc', dateTime(bank.verified_at)],
-                ]}
-              />
-              {qr && (
-                <img
-                  src={qr}
-                  alt={`Mã VietQR chuyển ${vnd(detail.amount_vnd)}`}
-                  style={{ width: 220, display: 'block', margin: '0 auto 12px' }}
-                />
-              )}
-            </>
           ) : (
             <p className="red-text" style={{ fontSize: 13 }}>
               Dược sĩ chưa có tài khoản nhận tiền đã xác minh. Duyệt đề nghị đổi tài khoản trước khi chi trả.
@@ -274,47 +253,25 @@ export default function Payouts() {
           )}
 
           <div className="kicker" style={{ marginTop: 10 }}>
-            PHIÊN TÍNH TIỀN ({detail.calls?.length ?? 0})
+            KHOẢN THU NHẬP ({detail.earnings?.length ?? 0})
           </div>
           <div className="table-wrap" style={{ marginTop: 8 }}>
             <table>
               <tbody>
-                {(detail.calls || []).map((c) => (
-                  <tr key={c.call_id}>
-                    <td>{dateTime(c.ended_at)}</td>
-                    <td>{c.type === 'VIDEO' ? 'Video' : 'Thoại'}</td>
-                    <td style={{ textAlign: 'right' }}>
-                      {Math.floor(c.connected_seconds / 60)} phút {c.connected_seconds % 60} giây
+                {(detail.earnings || []).map((e) => (
+                  <tr key={e.id}>
+                    <td>{dateTime(e.created_at)}</td>
+                    <td>
+                      {EARNING_KIND[e.kind] || e.kind}
+                      {e.reason ? <small className="block">{e.reason}</small> : null}
                     </td>
+                    <td style={{ textAlign: 'right' }}>{vnd(e.amount_vnd)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         </Drawer>
-      )}
-
-      {confirming && detail && (
-        <div className="backdrop" style={{ zIndex: 1100 }} onMouseDown={() => !saving && setConfirming(false)}>
-          <div className="modal" onMouseDown={(e) => e.stopPropagation()}>
-            <div className="modal-icon red">
-              <AlertTriangle />
-            </div>
-            <h2 style={{ fontSize: 22 }}>Ghi nhận đã trả?</h2>
-            <p>
-              Bạn đã chuyển <strong>{vnd(detail.amount_vnd)}</strong> vào tài khoản {bank?.bank_name} ·{' '}
-              {bank?.account_number} của DS. {detail.pharmacist?.full_name}? Thao tác chỉ làm một lần và không sửa được.
-            </p>
-            <div>
-              <button type="button" className="btn secondary" disabled={saving} onClick={() => setConfirming(false)}>
-                Huỷ
-              </button>
-              <button type="button" className="btn" disabled={saving} onClick={record}>
-                {saving ? 'Đang ghi nhận…' : 'Đã chuyển, ghi nhận'}
-              </button>
-            </div>
-          </div>
-        </div>
       )}
     </>
   )

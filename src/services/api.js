@@ -417,7 +417,8 @@ export const getPayouts = (params = {}) => api.get('/admin/payouts', { params: c
 export const getPayout = (id) => api.get(`/admin/payouts/${id}`)
 
 export const approvePayout = (id) => api.post(`/admin/payouts/${id}/approve`)
-export const recordPayoutPaid = (id) => api.post(`/admin/payouts/${id}/paid`)
+
+export const retryPayout = (id) => api.post(`/admin/payouts/${id}/retry`)
 
 // ──────────────────────────────────────────
 // Quản lý Khiếu nại & Hỗ trợ (Report Management / Tickets)
