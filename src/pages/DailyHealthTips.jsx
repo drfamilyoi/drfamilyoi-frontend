@@ -25,6 +25,7 @@ import {
   updateDailyTip,
   validateTipImage,
 } from '../services/healthTipsService'
+import { sanitizeApiErrorMessage } from '../services/api'
 import './DailyHealthTips.css'
 
 const emptyForm = {
@@ -43,13 +44,13 @@ const GRID_PADDING = 32
 
 function friendlyError(error) {
   const message = error?.message || ''
-  if (/row-level security|permission denied/i.test(message)) {
-    return 'Bạn không có quyền quản lý mẹo sức khỏe. Hãy kiểm tra tài khoản Admin và migration 057.'
+  if (/row-level security|permission denied|403/i.test(message)) {
+    return 'Bạn không có quyền quản lý mẹo sức khỏe. Vui lòng kiểm tra lại quyền của tài khoản.'
   }
   if (/bucket.*not found/i.test(message)) {
-    return 'Kho ảnh chưa được tạo. Hãy kiểm tra migration 057 trên Supabase.'
+    return 'Kho lưu trữ ảnh hệ thống hiện chưa sẵn sàng. Vui lòng thử lại sau.'
   }
-  return message || 'Không thể hoàn tất thao tác. Vui lòng thử lại.'
+  return sanitizeApiErrorMessage(error)
 }
 
 function formatDate(value) {
@@ -150,9 +151,11 @@ export default function DailyHealthTips() {
     setLoading(true)
     setError('')
     try {
-      setTips(await listDailyTips())
+      const data = await listDailyTips()
+      setTips(Array.isArray(data) ? data : [])
     } catch (caught) {
       setError(friendlyError(caught))
+      setTips([])
     } finally {
       setLoading(false)
     }
@@ -162,10 +165,13 @@ export default function DailyHealthTips() {
     let active = true
     listDailyTips()
       .then((data) => {
-        if (active) setTips(data)
+        if (active) setTips(Array.isArray(data) ? data : [])
       })
       .catch((caught) => {
-        if (active) setError(friendlyError(caught))
+        if (active) {
+          setError(friendlyError(caught))
+          setTips([])
+        }
       })
       .finally(() => {
         if (active) setLoading(false)

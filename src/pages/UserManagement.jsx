@@ -10,202 +10,8 @@ import UserTable from '../components/user-mgmt/UserTable'
 import UserActionModal from '../components/user-mgmt/UserActionModal'
 import UserDetailModal from '../components/user-mgmt/UserDetailModal'
 
-// Dữ liệu mẫu ban đầu phòng trường hợp backend đang khởi động hoặc chưa có dữ liệu PATIENT
-const SEED_USERS = [
-  {
-    id: 'pt-001',
-    user_id: 'pt-001',
-    full_name: 'Nguyễn Văn Hùng',
-    email: 'hung.nguyen@gmail.com',
-    phone: '0903123456',
-    family_role: 'CHU_HO',
-    family_role_label: 'Chủ hộ gia đình',
-    family_id: 'FM-HUNG-01',
-    family_name: 'Gia đình Nguyễn Văn Hùng',
-    gender: 'MALE',
-    dob: '15/06/1982',
-    address: 'Hải Châu, Đà Nẵng',
-    status: 'ACTIVE',
-    created_at: '2025-11-12T08:30:00Z',
-    relationships: [
-      {
-        id: 'pt-001-sp',
-        full_name: 'Trần Thị Thu Mai',
-        relationship: 'VO_CHONG',
-        relation_role: 'Vợ',
-        phone: '0903654321',
-        gender: 'FEMALE',
-        dob: '22/09/1985',
-        status: 'ACTIVE',
-      },
-      {
-        id: 'pt-001-c1',
-        full_name: 'Nguyễn Minh Tuấn',
-        relationship: 'CON',
-        relation_role: 'Con trai',
-        phone: '0903112233',
-        gender: 'MALE',
-        dob: '10/04/2012',
-        status: 'ACTIVE',
-      },
-      {
-        id: 'pt-001-c2',
-        full_name: 'Nguyễn Thảo Linh',
-        relationship: 'CON',
-        relation_role: 'Con gái',
-        phone: '',
-        gender: 'FEMALE',
-        dob: '18/11/2016',
-        status: 'ACTIVE',
-      },
-      {
-        id: 'pt-001-p1',
-        full_name: 'Nguyễn Văn Bình',
-        relationship: 'BO_ME',
-        relation_role: 'Bố',
-        phone: '0913987654',
-        gender: 'MALE',
-        dob: '05/01/1954',
-        status: 'ACTIVE',
-      },
-      {
-        id: 'pt-001-p2',
-        full_name: 'Lê Thị Hòa',
-        relationship: 'BO_ME',
-        relation_role: 'Mẹ',
-        phone: '0913987655',
-        gender: 'FEMALE',
-        dob: '12/08/1958',
-        status: 'ACTIVE',
-      },
-    ],
-  },
-  {
-    id: 'pt-002',
-    user_id: 'pt-002',
-    full_name: 'Trần Thị Thu Mai',
-    email: 'thumai.tran@gmail.com',
-    phone: '0903654321',
-    family_role: 'VO_CHONG',
-    family_role_label: 'Vợ',
-    family_id: 'FM-HUNG-01',
-    family_name: 'Gia đình Nguyễn Văn Hùng',
-    gender: 'FEMALE',
-    dob: '22/09/1985',
-    address: 'Hải Châu, Đà Nẵng',
-    status: 'ACTIVE',
-    created_at: '2025-11-15T09:15:00Z',
-    relationships: [
-      {
-        id: 'pt-001',
-        full_name: 'Nguyễn Văn Hùng',
-        relationship: 'VO_CHONG',
-        relation_role: 'Chồng (Chủ hộ)',
-        phone: '0903123456',
-        gender: 'MALE',
-        dob: '15/06/1982',
-        status: 'ACTIVE',
-      },
-      {
-        id: 'pt-001-c1',
-        full_name: 'Nguyễn Minh Tuấn',
-        relationship: 'CON',
-        relation_role: 'Con trai',
-        phone: '0903112233',
-        gender: 'MALE',
-        dob: '10/04/2012',
-        status: 'ACTIVE',
-      },
-    ],
-  },
-  {
-    id: 'pt-003',
-    user_id: 'pt-003',
-    full_name: 'Lê Hoàng Nam',
-    email: 'nam.lehoang@yahoo.com',
-    phone: '0918765432',
-    family_role: 'CHU_HO',
-    family_role_label: 'Chủ hộ gia đình',
-    family_id: 'FM-NAM-02',
-    family_name: 'Gia đình Lê Hoàng Nam',
-    gender: 'MALE',
-    dob: '08/03/1990',
-    address: 'Thanh Khê, Đà Nẵng',
-    status: 'ACTIVE',
-    created_at: '2025-12-01T14:20:00Z',
-    relationships: [
-      {
-        id: 'pt-003-sp',
-        full_name: 'Phạm Quỳnh Nga',
-        relationship: 'VO_CHONG',
-        relation_role: 'Vợ',
-        phone: '0918889900',
-        gender: 'FEMALE',
-        dob: '14/02/1993',
-        status: 'ACTIVE',
-      },
-      {
-        id: 'pt-003-c1',
-        full_name: 'Lê Gia Bảo',
-        relationship: 'CON',
-        relation_role: 'Con trai',
-        phone: '',
-        gender: 'MALE',
-        dob: '20/10/2020',
-        status: 'ACTIVE',
-      },
-    ],
-  },
-  {
-    id: 'pt-004',
-    user_id: 'pt-004',
-    full_name: 'Vũ Đình Trọng',
-    email: 'trong.vudinh@gmail.com',
-    phone: '0987112244',
-    family_role: 'CHU_HO',
-    family_role_label: 'Chủ hộ gia đình',
-    family_id: 'FM-TRONG-03',
-    family_name: 'Gia đình Vũ Đình Trọng',
-    gender: 'MALE',
-    dob: '19/12/1978',
-    address: 'Sơn Trà, Đà Nẵng',
-    status: 'BANNED',
-    is_banned: true,
-    ban_reason: 'Vi phạm nghiêm trọng điều khoản sử dụng',
-    created_at: '2026-01-10T11:00:00Z',
-    relationships: [
-      {
-        id: 'pt-004-sp',
-        full_name: 'Ngô Thanh Hương',
-        relationship: 'VO_CHONG',
-        relation_role: 'Vợ',
-        phone: '0987998877',
-        gender: 'FEMALE',
-        dob: '04/07/1980',
-        status: 'ACTIVE',
-      },
-    ],
-  },
-  {
-    id: 'pt-005',
-    user_id: 'pt-005',
-    full_name: 'Đặng Bảo Yến',
-    email: 'baoyen.dang@outlook.com',
-    phone: '0935123987',
-    family_role: 'THAN_NHAN',
-    family_role_label: 'Thân nhân',
-    family_id: 'FM-NAM-02',
-    family_name: 'Gia đình Lê Hoàng Nam',
-    gender: 'FEMALE',
-    dob: '25/07/1965',
-    address: 'Thanh Khê, Đà Nẵng',
-    status: 'ACTIVE',
-    created_at: '2026-02-18T16:45:00Z',
-    relationships: [],
-  },
-]
-
 /**
+ * UserManagement Page/**
  * UserManagement Page
  * Trang Quản lý người dùng: hiển thị danh sách người dùng PATIENT, cơ cấu hộ gia đình,
  * và các action Khóa / Cấm tài khoản (UI preview) cùng Modal chi tiết kèm sơ đồ gia đình Graph.
@@ -289,22 +95,22 @@ export default function UserManagement() {
         ? res.content
         : []
 
-      if (list.length > 0) {
-        setUsers(list)
-        if (res?.stats) {
-          setStats(res.stats)
-        } else {
-          setStats(calculateStats(list))
-        }
+      setUsers(list)
+      if (res?.stats) {
+        setStats(res.stats)
       } else {
-        // Nếu backend chưa có dữ liệu PATIENT, sử dụng dữ liệu mẫu trực quan
-        setUsers(SEED_USERS)
-        setStats(calculateStats(SEED_USERS))
+        setStats(calculateStats(list))
       }
     } catch (err) {
-      console.warn('[UserManagement] API Fetch error, using seed data:', err)
-      setUsers(SEED_USERS)
-      setStats(calculateStats(SEED_USERS))
+      console.error('[UserManagement] API Fetch error:', err)
+      setUsers([])
+      setStats({
+        total_users: 0,
+        total_heads: 0,
+        total_members: 0,
+        total_locked_banned: 0,
+      })
+      setError(err?.message || 'Không thể tải danh sách người dùng từ máy chủ.')
     } finally {
       setLoading(false)
     }
