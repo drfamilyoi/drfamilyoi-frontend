@@ -124,17 +124,10 @@ export default function PharmacistManagement() {
         : res?.content || []
       setPharmacists(list)
 
-      if (res?._isFallback) {
-        setError(
-          `API Backend (GET /admin/pharmacists) báo lỗi: "${res._fallbackError}" — Đang hiển thị dữ liệu dự phòng để tra cứu.`
-        )
-      }
-
       // Nhận stats đã được backend tính sẵn
       if (res?.stats) {
         setStats(res.stats)
       } else {
-        // Fallback dự phòng nếu api trả mảng trực tiếp
         const onDuty = list.filter((p) => Boolean(p.on_duty)).length
         const suspended = list.filter((p) => Boolean(p.suspended)).length
         setStats({
@@ -147,6 +140,14 @@ export default function PharmacistManagement() {
       }
     } catch (err) {
       console.error('[PharmacistManagement] Fetch error:', err)
+      setPharmacists([])
+      setStats({
+        total_verified: 0,
+        total_suspended: 0,
+        total_online: 0,
+        online_percentage: 0,
+        average_experience: 0.0,
+      })
       setError(err.message || 'Không thể kết nối đến máy chủ quản lý dược sĩ.')
     } finally {
       setLoading(false)

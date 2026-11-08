@@ -221,7 +221,7 @@ export default function BroadcastNotification() {
       } else if (status === 409) {
         errorMsg = 'Đang có một đợt phát thông báo khác đang chạy trên hệ thống. Vui lòng đợi trong giây lát và thử lại.'
       } else if (status === 502) {
-        errorMsg = err.response?.data?.message || err.message || 'Máy chủ dịch vụ thông báo (Google FCM / Backend) phản hồi lỗi 502 (Bad Gateway). Vui lòng thử lại sau.'
+        errorMsg = 'Hệ thống máy chủ đang tạm thời gián đoạn hoặc bảo trì. Vui lòng thử lại sau ít phút.'
       } else if (err.code === 'ECONNABORTED' || err.message?.includes('timeout')) {
         errorMsg = 'Hệ thống mất nhiều thời gian phân phát hoặc kết nối mạng bị gián đoạn. Vui lòng kiểm tra tab "Lịch sử" để xác nhận kết quả.'
         // Chuyển sang tab Lịch sử để người dùng kiểm tra trạng thái
