@@ -11,6 +11,9 @@ const STATUS = {
   CANCELLED: ['Đã huỷ', 'neutral'],
 }
 const PAYOUT_STATUS = {
+  PENDING_APPROVAL: ['Chờ duyệt', 'warning'],
+  PROCESSING: ['Đang chuyển', 'warning'],
+  FAILED: ['Lỗi chuyển', 'danger'],
   PENDING: ['Chờ trả', 'warning'],
   OVERDUE: ['Quá hạn', 'danger'],
   PAID: ['Đã trả', 'positive'],
