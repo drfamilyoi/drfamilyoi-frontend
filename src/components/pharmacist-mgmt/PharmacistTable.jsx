@@ -251,17 +251,16 @@ export default function PharmacistTable({
                 const specs = Array.isArray(p.specialties) ? p.specialties : []
                 const createdAt = p.created_at || p.users?.created_at
 
-                // Kiểm tra hết hạn CCHN & giấy phép
-                const licenceExpiresOn = p.licence_expires_on || p.license_expires_on
-                const expiresOn = p.expires_on
-                const isLicenceExpired = Boolean(p.is_licence_expired || p.licence_expired) || isExpired(licenceExpiresOn)
-                const isExpiresOnExpired = Boolean(p.is_expired || p.expired) || isExpired(expiresOn)
-                const hasExpired = isLicenceExpired || isExpiresOnExpired
-                const expiredReason = isLicenceExpired
-                  ? 'Chứng chỉ CCHN đã hết hạn'
-                  : isExpiresOnExpired
-                  ? 'Hiệu lực giấy phép đã hết hạn'
-                  : 'Giấy tờ/chứng chỉ đã hết hạn'
+                // Kiểm tra chứng chỉ bổ trợ / CME quá hạn (kind !== 'CCHN')
+                const nonCchnCreds = Array.isArray(p.pharmacist_credentials)
+                  ? p.pharmacist_credentials.filter((c) => String(c?.kind || '').toUpperCase() !== 'CCHN')
+                  : []
+                const hasExpiredNonCchn = nonCchnCreds.some(
+                  (c) => c?.expired === true || isExpired(c?.expires_on)
+                )
+                const expiredReason = hasExpiredNonCchn
+                  ? 'Chứng chỉ / CME quá hạn'
+                  : ''
 
                 return (
                   <tr key={id}>
@@ -379,12 +378,12 @@ export default function PharmacistTable({
                         ) : (
                           <button
                             type="button"
-                            className={`ut-act ${hasExpired ? 'danger' : ''}`}
+                            className={`ut-act ${hasExpiredNonCchn ? 'danger' : ''}`}
                             style={{ minWidth: 96, justifyContent: 'center' }}
-                            onClick={() => onAction && onAction(p, 'suspend', hasExpired ? expiredReason : '')}
-                            title={hasExpired ? 'Tạm ngưng do có giấy phép hết hạn' : 'Tạm ngưng tài khoản'}
+                            onClick={() => onAction && onAction(p, 'suspend', hasExpiredNonCchn ? expiredReason : '')}
+                            title={hasExpiredNonCchn ? 'Tạm ngưng do có chứng chỉ / CME quá hạn' : 'Tạm ngưng tài khoản'}
                           >
-                            <Lock aria-hidden="true" /> {hasExpired ? 'Tạm ngưng (Hết hạn)' : 'Tạm ngưng'}
+                            <Lock aria-hidden="true" /> {hasExpiredNonCchn ? 'Tạm ngưng (Quá hạn)' : 'Tạm ngưng'}
                           </button>
                         )}
                         <button

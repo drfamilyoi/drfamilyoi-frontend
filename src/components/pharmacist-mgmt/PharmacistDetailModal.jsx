@@ -269,7 +269,7 @@ export default function PharmacistDetailModal({
         tag: 'Bắt buộc',
         tagColor: 'var(--forest)',
         path: certPath,
-        expires_on: verifiedCchn?.expires_on || profileData?.licence_expires_on || appData?.licence_expires_on,
+        issued_on: verifiedCchn?.issued_on || profileData?.licence_issued_on || appData?.licence_issued_on,
         reference: verifiedCchn?.reference || profileData?.licence_number || appData?.licence_number,
         issuer: verifiedCchn?.issuer || profileData?.licence_issuer || appData?.licence_issuer,
       })
@@ -324,7 +324,9 @@ export default function PharmacistDetailModal({
         tag: 'Bổ sung',
         tagColor: '#d97706',
         path: extraPath,
+        issued_on: verifiedDegree?.issued_on,
         expires_on: verifiedDegree?.expires_on,
+        expired: Boolean(verifiedDegree?.expired),
         reference: verifiedDegree?.reference,
       })
     }
@@ -373,7 +375,9 @@ export default function PharmacistDetailModal({
             tag: 'Đã duyệt',
             tagColor: 'var(--forest)',
             path: cred.file_path,
-            expires_on: cred.expires_on,
+            issued_on: cred.issued_on,
+            expires_on: k === 'CCHN' ? null : cred.expires_on,
+            expired: k === 'CCHN' ? false : Boolean(cred.expired),
             reference: cred.reference,
             issuer: cred.issuer,
           })
@@ -414,7 +418,7 @@ export default function PharmacistDetailModal({
               file_path: cPath,
               reference: profileData?.licence_number || appData?.licence_number,
               issuer: profileData?.licence_issuer || appData?.licence_issuer,
-              expires_on: profileData?.licence_expires_on || appData?.licence_expires_on,
+              issued_on: profileData?.licence_issued_on || appData?.licence_issued_on,
               verified: true,
             }
           }
@@ -473,7 +477,14 @@ export default function PharmacistDetailModal({
             newCred.issued_on ||
             newCred.issued_at ||
             newCred.issue_date ||
-            (kind === 'CCHN' ? (oldCred?.issued_on || oldCred?.issued_at || profileData?.licence_year || appData?.licence_year) : null),
+            (kind === 'CCHN'
+              ? oldCred?.issued_on ||
+                oldCred?.issued_at ||
+                profileData?.licence_issued_on ||
+                appData?.licence_issued_on ||
+                profileData?.licence_year ||
+                appData?.licence_year
+              : null),
         },
       })
     })
@@ -545,8 +556,7 @@ export default function PharmacistDetailModal({
       if (
         pairKinds.has(cKind) ||
         (doc.path && pairPaths.has(doc.path)) ||
-        (doc.url && pairPaths.has(doc.url)) ||
-        (cKind === 'CCHN')
+        (doc.url && pairPaths.has(doc.url))
       ) {
         continue
       }
@@ -579,8 +589,7 @@ export default function PharmacistDetailModal({
   const email = p.users?.email || p.email || '—'
   const phone = p.users?.phone || p.phone || 'Chưa cập nhật'
   const licenceNumber = p.licence_number || app.licence_number || p.license || '—'
-  const licenceIssuer = app.licence_issuer || p.licence_issuer || 'SO Y TE DA NANG - 2020'
-  const licenceYear = app.licence_year || p.licence_year || '—'
+  const licenceIssuer = app.licence_issuer || p.licence_issuer || '—'
   const workplace = p.workplace || app.workplace || 'Chưa cập nhật nơi công tác'
   const expYears = p.years_experience ?? app.years_experience ?? 0
   const isSuspended = Boolean(p.suspended)
@@ -599,41 +608,23 @@ export default function PharmacistDetailModal({
   const createdAt = p.created_at || p.users?.created_at
   const appCreatedAt = app.created_at || createdAt
 
-  // ── Kiểm tra thời hạn giấy phép & CCHN (licence_expires_on & expires_on) ──
-  const licenceExpiresOn =
-    p.licence_expires_on ??
-    app.licence_expires_on ??
-    p.license_expires_on ??
-    app.license_expires_on
+  // ── Ngày cấp CCHN (CCHN không có ngày hết hạn theo quy định pháp lý) & Chứng chỉ khác ──
+  const licenceIssuedOn =
+    p.licence_issued_on ??
+    app.licence_issued_on ??
+    p.issued_on ??
+    app.issued_on ??
+    null
 
-  const expiresOn =
-    p.expires_on ??
-    app.expires_on
+  const nonCchnCreds = Array.isArray(p.pharmacist_credentials)
+    ? p.pharmacist_credentials.filter((c) => String(c?.kind || '').toUpperCase() !== 'CCHN')
+    : []
+  const hasExpiredNonCchn = nonCchnCreds.some(
+    (c) => c?.expired === true || isExpired(c?.expires_on)
+  )
 
-  const isLicenceExpired =
-    Boolean(p.is_licence_expired || app.is_licence_expired || p.licence_expired || app.licence_expired) ||
-    isExpired(licenceExpiresOn)
-
-  const isExpiresOnExpired =
-    Boolean(p.is_expired || app.is_expired || p.expired || app.expired) ||
-    isExpired(expiresOn)
-
-  const hasExpiredField = isLicenceExpired || isExpiresOnExpired
-
-  const expiredReason = [
-    isLicenceExpired
-      ? `Chứng chỉ CCHN đã hết hạn${licenceExpiresOn && typeof licenceExpiresOn === 'string' ? ` (${formatDateOnly(licenceExpiresOn)})` : ''}`
-      : '',
-    isExpiresOnExpired
-      ? `Hiệu lực giấy phép đã hết hạn${expiresOn && typeof expiresOn === 'string' ? ` (${formatDateOnly(expiresOn)})` : ''}`
-      : '',
-  ]
-    .filter(Boolean)
-    .join('; ') || 'Chứng chỉ/giấy phép đã hết hạn'
-
-  const targetNewExpiry =
-    comparisonPairs.find((pair) => pair.newDoc?.expires_on)?.newDoc?.expires_on ||
-    comparisonPairs[0]?.newDoc?.expires_on
+  const hasExpiredField = hasExpiredNonCchn
+  const expiredReason = hasExpiredNonCchn ? 'Chứng chỉ / CME quá hạn' : ''
 
   // Thông tin ngân hàng lấy từ application hoặc profile
   const bankName = app.bank_name || p.bank_name || 'Chưa liên kết ngân hàng'
@@ -1103,12 +1094,8 @@ export default function PharmacistDetailModal({
                       <Row label="Số CCHN" isMono>
                         {licenceNumber}
                       </Row>
-                      <Row label="Hiệu lực CCHN">
-                        <span className={`ud-state ${isLicenceExpired ? 'danger' : 'ok'}`}>
-                          {isLicenceExpired
-                            ? 'Đã hết hạn'
-                            : (licenceExpiresOn ? formatDateOnly(licenceExpiresOn) : 'Vô thời hạn')}
-                        </span>
+                      <Row label="Ngày cấp CCHN">
+                        {licenceIssuedOn ? formatDateOnly(licenceIssuedOn) : '-'}
                       </Row>
                       <Row label="Ngày tham gia">{formatDateTime(createdAt)}</Row>
                       <Row label="Cập nhật lần cuối">{formatDateTime(p.updated_at || createdAt)}</Row>
@@ -1142,7 +1129,7 @@ export default function PharmacistDetailModal({
                       </div>
                       <div style={{ fontSize: 12.5, color: '#475569', lineHeight: 1.5 }}>
                         <strong style={{ color: '#1e293b' }}>Lý do tạm ngưng:</strong>{' '}
-                        {p.suspension_reason || p.suspended_reason || p.reason || expiredReason || 'Chứng chỉ hành nghề hết hiệu lực. Cần duyệt tài liệu cập nhật mới để kích hoạt lại.'}
+                        {p.suspension_reason || p.suspended_reason || p.reason || expiredReason || 'Đang tạm ngưng hoạt động.'}
                       </div>
                     </div>
                   </div>
@@ -1158,8 +1145,7 @@ export default function PharmacistDetailModal({
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                       {comparisonPairs.map((pair, idx) => {
                         const isOldExpired =
-                          isExpired(pair.oldDoc?.expires_on) ||
-                          (pair.kind === 'CCHN' && (isLicenceExpired || hasExpiredField))
+                          pair.kind !== 'CCHN' && isExpired(pair.oldDoc?.expires_on)
 
                         const oldRef = pair.oldDoc?.reference || licenceNumber || '—'
                         const rawNewRef =
@@ -1205,14 +1191,18 @@ export default function PharmacistDetailModal({
                         const isIssueDateDiff = Boolean(rawNewIssueDate && rawNewIssueDate !== oldIssueDate && oldIssueDate !== '—')
 
                         const oldExpiry =
-                          formatDateOnly(pair.oldDoc?.expires_on || licenceExpiresOn) || 'Không thời hạn'
+                          pair.kind === 'CCHN'
+                            ? 'Không thời hạn'
+                            : formatDateOnly(pair.oldDoc?.expires_on) || 'Không thời hạn'
                         const rawNewExpiry =
                           pair.newDoc?.expires_on ||
                           pair.newDoc?.expiry_date ||
-                          pair.newDoc?.expire_at ||
-                          pair.newDoc?.licence_expires_on
-                        const newExpiry = formatDateOnly(rawNewExpiry) || 'Không thời hạn'
-                        const isExpiryDiff = newExpiry !== 'Không thời hạn' && newExpiry !== oldExpiry
+                          pair.newDoc?.expire_at
+                        const newExpiry =
+                          pair.kind === 'CCHN'
+                            ? 'Không thời hạn'
+                            : formatDateOnly(rawNewExpiry) || 'Không thời hạn'
+                        const isExpiryDiff = pair.kind !== 'CCHN' && newExpiry !== 'Không thời hạn' && newExpiry !== oldExpiry
 
                         return (
                           <div
@@ -1283,7 +1273,7 @@ export default function PharmacistDetailModal({
                                         borderRadius: 4,
                                       }}
                                     >
-                                      Hết hạn: {formatDateOnly(pair.oldDoc?.expires_on || licenceExpiresOn) || 'Đã hết hạn'}
+                                      Hết hạn: {formatDateOnly(pair.oldDoc?.expires_on) || 'Đã hết hạn'}
                                     </span>
                                   ) : (
                                     <span
@@ -1344,7 +1334,7 @@ export default function PharmacistDetailModal({
                                   </div>
                                 )}
 
-                                {/* Chi tiết bản cũ: Cùng 4 dòng đồng bộ */}
+                                {/* Chi tiết bản cũ: Cùng các dòng đồng bộ */}
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12 }}>
                                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 6px' }}>
                                     <span style={{ color: '#64748b' }}>Số hiệu:</span>
@@ -1358,10 +1348,12 @@ export default function PharmacistDetailModal({
                                     <span style={{ color: '#64748b' }}>Ngày cấp:</span>
                                     <span style={{ color: '#334155' }}>{oldIssueDate}</span>
                                   </div>
-                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 6px' }}>
-                                    <span style={{ color: '#64748b' }}>Hạn dùng:</span>
-                                    <strong style={{ color: isOldExpired ? '#dc2626' : '#1e293b' }}>{oldExpiry}</strong>
-                                  </div>
+                                  {pair.kind !== 'CCHN' && (
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 6px' }}>
+                                      <span style={{ color: '#64748b' }}>Hạn dùng:</span>
+                                      <strong style={{ color: isOldExpired ? '#dc2626' : '#1e293b' }}>{oldExpiry}</strong>
+                                    </div>
+                                  )}
                                 </div>
                               </div>
 
@@ -1485,20 +1477,22 @@ export default function PharmacistDetailModal({
                                       {newIssueDate}
                                     </span>
                                   </div>
-                                  <div
-                                    style={{
-                                      display: 'flex',
-                                      justifyContent: 'space-between',
-                                      alignItems: 'center',
-                                      padding: '4px 6px',
-                                      borderRadius: 4,
-                                      background: isExpiryDiff ? '#fefce8' : 'transparent',
-                                      border: isExpiryDiff ? '1px dashed #fde047' : '1px solid transparent',
-                                    }}
-                                  >
-                                    <span style={{ color: '#64748b' }}>Hạn dùng:</span>
-                                    <strong style={{ color: isExpiryDiff ? '#854d0e' : '#1e293b' }}>{newExpiry}</strong>
-                                  </div>
+                                  {pair.kind !== 'CCHN' && (
+                                    <div
+                                      style={{
+                                        display: 'flex',
+                                        justifyContent: 'space-between',
+                                        alignItems: 'center',
+                                        padding: '4px 6px',
+                                        borderRadius: 4,
+                                        background: isExpiryDiff ? '#fefce8' : 'transparent',
+                                        border: isExpiryDiff ? '1px dashed #fde047' : '1px solid transparent',
+                                      }}
+                                    >
+                                      <span style={{ color: '#64748b' }}>Hạn dùng:</span>
+                                      <strong style={{ color: isExpiryDiff ? '#854d0e' : '#1e293b' }}>{newExpiry}</strong>
+                                    </div>
+                                  )}
                                 </div>
                               </div>
                             </div>
@@ -1681,24 +1675,16 @@ export default function PharmacistDetailModal({
                     <dl className="ud-list">
                       <Row label="Số CCHN" isMono>{licenceNumber}</Row>
                       <Row label="Cơ quan cấp">{licenceIssuer}</Row>
-                      {licenceYear !== '—' && (
-                        <Row label="Năm cấp">{licenceYear}</Row>
-                      )}
-                      <Row label="Ngày hết hạn CCHN">
-                        <span className={`ud-state ${isLicenceExpired ? 'danger' : 'ok'}`}>
-                          {licenceExpiresOn ? formatDateOnly(licenceExpiresOn) : 'Không thời hạn'}
-                        </span>
+                      <Row label="Ngày cấp CCHN">
+                        {licenceIssuedOn ? formatDateOnly(licenceIssuedOn) : '-'}
                       </Row>
-                      {expiresOn && (
-                        <Row label="Ngày hết hiệu lực">
-                          <span className={`ud-state ${isExpiresOnExpired ? 'danger' : 'ok'}`}>
-                            {formatDateOnly(expiresOn)}
-                          </span>
-                        </Row>
-                      )}
                       <Row label="Trạng thái pháp lý">
-                        <span className={`ud-state ${hasExpiredField ? 'danger' : 'ok'}`}>
-                          {hasExpiredField ? 'Chứng chỉ hết hạn' : 'Đủ điều kiện hành nghề'}
+                        <span className={`ud-state ${hasExpiredField || isSuspended ? 'danger' : 'ok'}`}>
+                          {hasExpiredField
+                            ? 'Chứng chỉ / CME quá hạn'
+                            : isSuspended
+                            ? 'Đang tạm ngưng'
+                            : 'Đủ điều kiện hành nghề'}
                         </span>
                       </Row>
                     </dl>
@@ -1746,6 +1732,51 @@ export default function PharmacistDetailModal({
                     </dl>
                   </section>
                 </div>
+
+                {Array.isArray(p.pharmacist_credentials) && p.pharmacist_credentials.length > 0 && (
+                  <section className="ud-section" aria-labelledby="ud-ph-creds">
+                    <h3 id="ud-ph-creds">Danh sách văn bằng, chứng chỉ & CME</h3>
+                    <div className="table-wrap" style={{ border: '1px solid var(--line)', borderRadius: 8, marginTop: 10 }}>
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Loại</th>
+                            <th>Tên / Số hiệu</th>
+                            <th>Cơ quan cấp</th>
+                            <th>Ngày cấp</th>
+                            <th>Ngày hết hạn</th>
+                            <th style={{ textAlign: 'center' }}>Trạng thái</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {p.pharmacist_credentials.map((c, cIdx) => {
+                            const isCchn = String(c?.kind || '').toUpperCase() === 'CCHN' || /cchn/i.test(c?.title)
+                            const isCredExpired = !isCchn && (c?.expired === true || isExpired(c?.expires_on))
+                            const issuedDate = c?.issued_on || (isCchn ? licenceIssuedOn : null)
+                            return (
+                              <tr key={c.id || c.reference || cIdx}>
+                                <td><strong>{c.kind || 'CHỨNG CHỈ'}</strong></td>
+                                <td>{c.title || c.reference || '—'}</td>
+                                <td>{c.issuer || '—'}</td>
+                                <td>{issuedDate ? formatDateOnly(issuedDate) : '-'}</td>
+                                <td>{isCchn ? '—' : (c.expires_on ? formatDateOnly(c.expires_on) : '-')}</td>
+                                <td style={{ textAlign: 'center' }}>
+                                  {isCchn ? (
+                                    <span className="ud-state ok">Đã xác thực</span>
+                                  ) : isCredExpired ? (
+                                    <span className="ud-state danger">Hết hạn</span>
+                                  ) : (
+                                    <span className="ud-state ok">Còn hiệu lực</span>
+                                  )}
+                                </td>
+                              </tr>
+                            )
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </section>
+                )}
               </div>
             )}
 
@@ -1850,17 +1881,7 @@ export default function PharmacistDetailModal({
             </div>
 
             <p style={{ fontSize: 13, color: '#475569', lineHeight: 1.5, margin: '0 0 16px' }}>
-              {targetNewExpiry ? (
-                <>
-                  Hạn giấy phép sẽ cập nhật thành{' '}
-                  <strong style={{ color: '#15803d' }}>{formatDateOnly(targetNewExpiry)}</strong> và tài khoản của dược sĩ{' '}
-                  <strong style={{ color: 'var(--ink)' }}>{fullName}</strong> sẽ được kích hoạt lại hoạt động bình thường.
-                </>
-              ) : (
-                <>
-                  Tài khoản của dược sĩ <strong style={{ color: 'var(--ink)' }}>{fullName}</strong> sẽ được kích hoạt lại hoạt động bình thường trên hệ thống DrFamilyOi.
-                </>
-              )}
+              Tài khoản của dược sĩ <strong style={{ color: 'var(--ink)' }}>{fullName}</strong> sẽ được kích hoạt lại hoạt động bình thường trên hệ thống DrFamilyOi.
             </p>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
@@ -2046,7 +2067,7 @@ export default function PharmacistDetailModal({
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span style={{ fontSize: 14, fontWeight: 500 }}>{zoomImage.title}</span>
-                {(zoomImage.id === 'cert' || /cchn|chứng chỉ hành nghề/i.test(zoomImage.title)) && (isLicenceExpired || hasExpiredField) && (
+                {zoomImage.kind !== 'CCHN' && !/cchn|chứng chỉ hành nghề/i.test(zoomImage.title) && (zoomImage.expired || isExpired(zoomImage.expires_on)) && (
                   <span style={{ background: '#dc2626', color: '#fff', fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 4, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                     <AlertTriangle style={{ width: 12, height: 12 }} /> ĐÃ HẾT HẠN
                   </span>

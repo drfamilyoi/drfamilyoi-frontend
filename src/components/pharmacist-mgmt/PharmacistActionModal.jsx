@@ -143,7 +143,7 @@ export default function PharmacistActionModal({
         >
           {isSuspend
             ? 'Dược sĩ sẽ không thể nhận ca mới. Các ca đang diễn ra không bị gián đoạn.'
-            : 'Dược sĩ có thể trực tuyến và nhận ca tư vấn trở lại. Toàn bộ tài liệu cập nhật mới (nếu có) sẽ được chính thức phê duyệt và đồng bộ ngày hết hạn giấy phép.'}
+            : 'Dược sĩ có thể trực tuyến và nhận ca tư vấn trở lại. Toàn bộ tài liệu cập nhật mới (nếu có) sẽ được chính thức phê duyệt.'}
         </p>
 
         {/* Ô nhập lý do nếu tạm ngưng */}

@@ -17,6 +17,7 @@ import {
 import { vndText } from '../../services/api'
 import {
   fmtDate,
+  fmtDateOnly,
   getAppBank,
   getAppDocuments,
   getAppEmail,
@@ -165,10 +166,20 @@ export default function ApprovalDetail({
               <span className="pa-kv-label">Cơ quan cấp:</span>
               <span className="pa-kv-value">{selIssuer}</span>
             </div>
-            {selYear !== '—' && (
+            {selected?.licence_issued_on ? (
+              <div className="pa-kv-item">
+                <span className="pa-kv-label">Ngày cấp CCHN:</span>
+                <span className="pa-kv-value">{fmtDateOnly(selected.licence_issued_on)}</span>
+              </div>
+            ) : selYear !== '—' ? (
               <div className="pa-kv-item">
                 <span className="pa-kv-label">Năm cấp:</span>
                 <span className="pa-kv-value">{selYear}</span>
+              </div>
+            ) : (
+              <div className="pa-kv-item">
+                <span className="pa-kv-label">Ngày cấp CCHN:</span>
+                <span className="pa-kv-value">-</span>
               </div>
             )}
             <div style={{ marginTop: 4 }}>
