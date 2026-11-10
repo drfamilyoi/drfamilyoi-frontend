@@ -213,9 +213,18 @@ export const requestChangesPharmacistApplication = async (id, { notes }) => {
 // ──────────────────────────────────────────
 // Pharmacist Management (Quản lý dược sĩ)
 // ──────────────────────────────────────────
-export const getPharmacists = () => api.get('/admin/pharmacists')
+export const getPharmacists = (params = {}) => {
+  const query = { ...params }
+  if (query.flagStatus === 'ALL' || !query.flagStatus) delete query.flagStatus
+  return api.get('/admin/pharmacists', { params: clean(query) })
+}
 
 export const getPharmacistDetail = (id) => api.get(`/admin/pharmacists/${id}`)
+
+export const getPharmacistFlag = (userId) => api.get(`/admin/pharmacists/${userId}/flag`)
+
+export const dismissPharmacistFlag = (userId, reason) =>
+  api.post(`/admin/pharmacists/${userId}/flag/dismiss`, { reason: String(reason || '').trim() })
 
 export const activatePharmacist = (id) =>
   api.post(`/admin/pharmacists/${id}/activate`)

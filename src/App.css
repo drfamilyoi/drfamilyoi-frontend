@@ -2084,6 +2084,20 @@ svg {
     color: var(--red)
 }
 
+.stat.warn {
+    border-color: #d97706
+}
+
+.stat.warn .stat-icon {
+    color: #b45309;
+    background: #fef3c7
+}
+
+.stat.warn>strong,
+.stat.warn>p {
+    color: #92400e
+}
+
 .panel {
     background: #fff;
     border: 1px solid var(--line)

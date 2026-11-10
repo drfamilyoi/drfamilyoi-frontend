@@ -37,9 +37,11 @@ export default function PharmacistManagement() {
     total_verified: 0,
     total_suspended: 0,
     total_online: 0,
+    total_flagged: 0,
     online_percentage: 0.0,
     average_experience: 0.0,
   })
+  const [flagFilter, setFlagFilter] = useState('ALL')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [toast, setToast] = useState(null)
@@ -111,11 +113,11 @@ export default function PharmacistManagement() {
   }
 
   // Tải danh sách dược sĩ và thống kê trực tiếp từ API backend
-  const loadPharmacists = async () => {
-    setLoading(true)
+  const loadPharmacists = async (currentFlagFilter = flagFilter, { silent = false } = {}) => {
+    if (!silent) setLoading(true)
     setError(null)
     try {
-      const res = await getPharmacists()
+      const res = await getPharmacists({ flagStatus: currentFlagFilter })
       // Backend response cấu trúc: { data: [...], stats: { ... } }
       const list = Array.isArray(res?.data)
         ? res.data
@@ -124,34 +126,60 @@ export default function PharmacistManagement() {
         : res?.content || []
       setPharmacists(list)
 
-      // Nhận stats đã được backend tính sẵn
+      // Nhận stats trực tiếp từ backend (không tự đếm cờ ở client)
       if (res?.stats) {
-        setStats(res.stats)
-      } else {
+        setStats((prev) => ({
+          ...prev,
+          ...res.stats,
+          total_flagged:
+            res.stats.total_flagged ??
+            res.stats.flaggedCount ??
+            res.flaggedCount ??
+            prev.total_flagged ??
+            0,
+        }))
+      } else if (currentFlagFilter === 'ALL') {
         const onDuty = list.filter((p) => Boolean(p.on_duty)).length
         const suspended = list.filter((p) => Boolean(p.suspended)).length
-        setStats({
+        setStats((prev) => ({
           total_verified: list.length,
           total_suspended: suspended,
           total_online: onDuty,
+          total_flagged: res?.flaggedCount ?? prev.total_flagged ?? 0,
           online_percentage: list.length > 0 ? (onDuty / list.length) * 100 : 0.0,
           average_experience: 0.0,
-        })
+        }))
       }
     } catch (err) {
       console.error('[PharmacistManagement] Fetch error:', err)
-      setPharmacists([])
-      setStats({
-        total_verified: 0,
-        total_suspended: 0,
-        total_online: 0,
-        online_percentage: 0,
-        average_experience: 0.0,
-      })
-      setError(err.message || 'Không thể kết nối đến máy chủ quản lý dược sĩ.')
+      if (!silent) {
+        setPharmacists([])
+        setStats({
+          total_verified: 0,
+          total_suspended: 0,
+          total_online: 0,
+          total_flagged: 0,
+          online_percentage: 0,
+          average_experience: 0.0,
+        })
+        setError(err.message || 'Không thể kết nối đến máy chủ quản lý dược sĩ.')
+      }
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
+  }
+
+  const handleFlagDismissSuccess = () => {
+    loadPharmacists(flagFilter, { silent: true })
+    setToast({
+      type: 'success',
+      message: 'Đã bỏ qua cờ cảnh báo của dược sĩ.',
+    })
+  }
+
+  const handleFlagFilterChange = (newStatus) => {
+    setFlagFilter(newStatus)
+    loadPharmacists(newStatus)
   }
 
   useEffect(() => {
@@ -389,6 +417,9 @@ export default function PharmacistManagement() {
             onDetail={(pharmacist) => setDetailModal({ open: true, pharmacist })}
             onToggleReviewer={handleToggleReviewer}
             togglingReviewerIds={togglingReviewerIds}
+            flagFilter={flagFilter}
+            onFlagFilterChange={handleFlagFilterChange}
+            onFlagDismissSuccess={handleFlagDismissSuccess}
           />
 
           {/* ── Modal xác nhận Tạm ngưng / Kích hoạt (Screen 21.1 & 21.2) ── */}
@@ -412,6 +443,7 @@ export default function PharmacistManagement() {
             }}
             onToggleReviewer={handleToggleReviewer}
             togglingReviewerIds={togglingReviewerIds}
+            onFlagDismissSuccess={handleFlagDismissSuccess}
           />
         </>
       )}
