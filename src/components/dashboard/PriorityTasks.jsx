@@ -278,10 +278,6 @@ function buildAttentionGroups({
       const rawStatus = String(app.status || 'PENDING').toUpperCase().trim()
       const isFinalized = ['APPROVED', 'REJECTED'].includes(rawStatus)
 
-      const expRaw = app.licence_expires_on || app.expiry_date
-      const expDate = parseTimestamp(expRaw)
-      const isLicenceExpired = Boolean(expDate && refMs > 0 && expDate.getTime() < refMs)
-
       const createdAt = app.created_at || app.submittedAt || app.createdAt
       const createdDate = parseTimestamp(createdAt)
       const waitHours =
@@ -290,8 +286,7 @@ function buildAttentionGroups({
 
       const isWaitingStatus =
         ['PENDING', 'CHANGES_REQUESTED', 'WAITING', 'OVERDUE'].includes(rawStatus) ||
-        isOverdueWait ||
-        isLicenceExpired
+        isOverdueWait
 
       if (!isWaitingStatus) return
       seenPharmIds.add(id)
@@ -301,15 +296,8 @@ function buildAttentionGroups({
       const displayName = rawName.startsWith('DS.') ? rawName : `DS. ${rawName}`
       const label = displayName
 
-      let baseStatus = 'Chờ duyệt'
-      if (isLicenceExpired) {
-        baseStatus = 'Hết hạn CCHN'
-      } else if (rawStatus === 'CHANGES_REQUESTED') {
-        baseStatus = 'Cần bổ sung hồ sơ'
-      }
-
-      const isOverdue = isLicenceExpired || isOverdueWait
-      const statusText = baseStatus
+      const statusText = rawStatus === 'CHANGES_REQUESTED' ? 'Cần bổ sung hồ sơ' : 'Chờ duyệt'
+      const isOverdue = isOverdueWait
       const statusTone = isOverdue ? 'danger' : 'neutral'
 
       const uid = String(app.user_id || app.users?.id || app.id || '')
@@ -328,62 +316,26 @@ function buildAttentionGroups({
         statusText,
         statusTone,
         isOverdue,
-        timestamp: isLicenceExpired ? expRaw || createdAt : createdAt,
-        isExpiryTime: isLicenceExpired && Boolean(expRaw),
+        timestamp: createdAt,
+        isExpiryTime: false,
         rawItem: mergedPharm,
       })
     })
   }
 
-  // Kiểm tra thêm dược sĩ có chứng chỉ hành nghề quá hạn từ danh sách dược sĩ
-  if (Array.isArray(pharmacists)) {
-    pharmacists.forEach((p, idx) => {
-      if (!p || typeof p !== 'object') return
-      const id = String(p.user_id || p.id || `pharm-${idx}`)
-      if (seenPharmIds.has(id)) return
-
-      const expRaw = p.licence_expires_on || p.expiry_date
-      const expDate = parseTimestamp(expRaw)
-      const isLicenceExpired = Boolean(expDate && refMs > 0 && expDate.getTime() < refMs)
-      if (!isLicenceExpired) return
-
-      seenPharmIds.add(id)
-      const rawName = p.users?.full_name || p.fullName || p.name || 'Dược sĩ'
-      const displayName = rawName.startsWith('DS.') ? rawName : `DS. ${rawName}`
-      const label = displayName
-
-      pharmacistItems.push({
-        key: `PHARMACIST_APPLICATIONS-exp-${id}`,
-        id,
-        category: 'PHARMACIST_APPLICATIONS',
-        categoryLabel: ATTENTION_CATEGORIES.PHARMACIST_APPLICATIONS.label,
-        to: ATTENTION_CATEGORIES.PHARMACIST_APPLICATIONS.to,
-        label,
-        statusText: 'Hết hạn CCHN',
-        statusTone: 'danger',
-        isOverdue: true,
-        timestamp: expRaw || p.created_at,
-        isExpiryTime: Boolean(expRaw),
-        rawItem: p,
-      })
-    })
-  }
-
-  // Fallback từ needsAttention (PHARMACIST_APPLICATIONS + EXPIRED_LICENCES) nếu danh sách rỗng
+  // Fallback từ needsAttention.PHARMACIST_APPLICATIONS nếu danh sách đơn rỗng
   if (pharmacistItems.length === 0) {
-    ;['PHARMACIST_APPLICATIONS', 'EXPIRED_LICENCES'].forEach((fbType) => {
-      const fbGroup = fallbackMap.get(fbType)
-      if (!Array.isArray(fbGroup?.items)) return
-      fbGroup.items.forEach((item, idx) => {
+    const fbApps = fallbackMap.get('PHARMACIST_APPLICATIONS')
+    if (Array.isArray(fbApps?.items)) {
+      fbApps.items.forEach((item, idx) => {
         if (!item) return
-        const id = String(item.id || `${fbType}-${idx}`)
+        const id = String(item.id || `PHARMACIST_APPLICATIONS-${idx}`)
         if (seenPharmIds.has(id)) return
         seenPharmIds.add(id)
-        const isExpiredType = fbType === 'EXPIRED_LICENCES'
         const createdDate = parseTimestamp(item.createdAt)
         const waitHours =
           createdDate && refMs > 0 ? Math.floor((refMs - createdDate.getTime()) / 3600000) : 0
-        const isOverdue = isExpiredType || waitHours >= 48
+        const isOverdue = waitHours >= 48
 
         pharmacistItems.push({
           key: `PHARMACIST_APPLICATIONS-${id}`,
@@ -392,13 +344,79 @@ function buildAttentionGroups({
           categoryLabel: ATTENTION_CATEGORIES.PHARMACIST_APPLICATIONS.label,
           to: ATTENTION_CATEGORIES.PHARMACIST_APPLICATIONS.to,
           label: item.label || 'Hồ sơ dược sĩ chờ duyệt',
-          statusText: isExpiredType ? 'Hết hạn CCHN' : 'Chờ duyệt',
+          statusText: 'Chờ duyệt',
           statusTone: isOverdue ? 'danger' : 'neutral',
           isOverdue,
           timestamp: item.createdAt,
           isExpiryTime: false,
           rawItem: { id: item.id, user_id: item.id, fullName: item.label },
         })
+      })
+    }
+  }
+
+  // Kiểm tra thêm dược sĩ có chứng chỉ bổ trợ/CME quá hạn (kind != 'CCHN') từ danh sách dược sĩ
+  if (Array.isArray(pharmacists)) {
+    pharmacists.forEach((p, idx) => {
+      if (!p || typeof p !== 'object') return
+      const id = String(p.user_id || p.id || `pharm-${idx}`)
+      if (seenPharmIds.has(id)) return
+
+      const nonCchnCreds = Array.isArray(p.pharmacist_credentials)
+        ? p.pharmacist_credentials.filter((c) => String(c?.kind || '').toUpperCase() !== 'CCHN')
+        : []
+      const expiredCred = nonCchnCreds.find((c) => {
+        if (c?.expired === true) return true
+        const d = parseTimestamp(c?.expires_on)
+        return Boolean(d && refMs > 0 && d.getTime() < refMs)
+      })
+      if (!expiredCred) return
+
+      seenPharmIds.add(id)
+      const rawName = p.users?.full_name || p.fullName || p.name || 'Dược sĩ'
+      const displayName = rawName.startsWith('DS.') ? rawName : `DS. ${rawName}`
+      const label = displayName
+
+      pharmacistItems.push({
+        key: `EXPIRED_LICENCES-${id}`,
+        id,
+        category: 'PHARMACIST_APPLICATIONS',
+        categoryLabel: 'Chứng chỉ / CME quá hạn',
+        to: '/pharmacists/suspension',
+        label,
+        statusText: 'Chứng chỉ / CME quá hạn',
+        statusTone: 'danger',
+        isOverdue: true,
+        timestamp: expiredCred.expires_on || p.created_at,
+        isExpiryTime: Boolean(expiredCred.expires_on),
+        rawItem: p,
+      })
+    })
+  }
+
+  // Luôn gộp nhóm needsAttention.EXPIRED_LICENCES (chứng chỉ bổ trợ / CME quá hạn, kind != 'CCHN')
+  const fbExpiredLicences = fallbackMap.get('EXPIRED_LICENCES')
+  if (Array.isArray(fbExpiredLicences?.items)) {
+    fbExpiredLicences.items.forEach((item, idx) => {
+      if (!item) return
+      const id = String(item.id || `EXPIRED_LICENCES-${idx}`)
+      if (seenPharmIds.has(id)) return
+      seenPharmIds.add(id)
+
+      const matchedPharm = pharmacistByUserId.get(id) || null
+      pharmacistItems.push({
+        key: `EXPIRED_LICENCES-${id}`,
+        id,
+        category: 'PHARMACIST_APPLICATIONS',
+        categoryLabel: 'Chứng chỉ / CME quá hạn',
+        to: '/pharmacists/suspension',
+        label: item.label || 'Chứng chỉ / CME quá hạn',
+        statusText: 'Chứng chỉ / CME quá hạn',
+        statusTone: 'danger',
+        isOverdue: true,
+        timestamp: item.createdAt,
+        isExpiryTime: false,
+        rawItem: matchedPharm || { id: item.id, user_id: item.id, fullName: item.label },
       })
     })
   }
@@ -669,7 +687,7 @@ export default function NeedsAttentionTable({
                         title={
                           exactTime
                             ? r.isExpiryTime
-                              ? `Hạn SĐK/CCHN: ${exactTime}`
+                              ? `Hạn SĐK / Chứng chỉ: ${exactTime}`
                               : `Thời điểm tạo: ${exactTime}`
                             : undefined
                         }
