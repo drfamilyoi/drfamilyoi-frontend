@@ -79,6 +79,9 @@ export default function PharmacistTable({
   onDetail, // (pharmacist) => void
   onToggleReviewer, // (pharmacist) => void
   togglingReviewerIds = {},
+  flagFilter = 'ALL',
+  onFlagFilterChange,
+  onFlagDismissSuccess,
 }) {
   const [search, setSearch] = useState('')
   const [specialtyFilter, setSpecialtyFilter] = useState('ALL')
@@ -136,9 +139,15 @@ export default function PharmacistTable({
         if (!p.is_clinical_reviewer) return false
       }
 
+      // Lọc trạng thái cờ cảnh báo khiếu nại
+      if (flagFilter && flagFilter !== 'ALL') {
+        const currentFlag = p.flagStatus || 'NONE'
+        if (currentFlag !== flagFilter) return false
+      }
+
       return true
     })
-  }, [pharmacists, search, specialtyFilter, statusFilter])
+  }, [pharmacists, search, specialtyFilter, statusFilter, flagFilter])
 
   return (
     <section className="panel" style={{ borderRadius: 8, overflow: 'hidden' }}>
@@ -183,6 +192,19 @@ export default function PharmacistTable({
           <option value="SUSPENDED">Tạm ngưng</option>
           <option value="REVIEWER">Kiểm duyệt viên</option>
         </select>
+
+        {/* Lọc trạng thái cờ cảnh báo khiếu nại */}
+        <select
+          value={flagFilter}
+          onChange={(e) => onFlagFilterChange && onFlagFilterChange(e.target.value)}
+          style={{ borderRadius: 6 }}
+          aria-label="Lọc theo cờ cảnh báo"
+        >
+          <option value="ALL">Tất cả cảnh báo</option>
+          <option value="FLAGGED">Cần chú ý (Đang gắn cờ)</option>
+          <option value="DISMISSED">Đã bỏ qua</option>
+          <option value="NONE">Bình thường</option>
+        </select>
       </div>
 
       {/* ── Bảng dữ liệu (Đồng bộ hoàn toàn class ut- của UserTable) ── */}
@@ -190,13 +212,13 @@ export default function PharmacistTable({
         <table>
           <thead>
             <tr>
-              <th style={{ width: '24%' }}>DƯỢC SĨ</th>
+              <th style={{ width: '25%' }}>DƯỢC SĨ</th>
               <th style={{ width: '18%' }}>NƠI CÔNG TÁC</th>
               <th style={{ width: '16%' }}>CHUYÊN MÔN</th>
-              <th style={{ width: '10%' }}>NGÀY THAM GIA</th>
-              <th style={{ width: '10%' }}>TRẠNG THÁI</th>
-              <th style={{ width: '10%', textAlign: 'center' }}>KIỂM DUYỆT VIÊN</th>
-              <th style={{ textAlign: 'right', width: '12%', minWidth: 165 }}>THAO TÁC</th>
+              <th style={{ width: '11%' }}>NGÀY THAM GIA</th>
+              <th style={{ width: '11%' }}>TRẠNG THÁI</th>
+              <th style={{ width: '9%', textAlign: 'center' }}>KIỂM DUYỆT VIÊN</th>
+              <th style={{ textAlign: 'right', width: '10%', minWidth: 165 }}>THAO TÁC</th>
             </tr>
           </thead>
           <tbody>
@@ -273,7 +295,18 @@ export default function PharmacistTable({
                           isSuspended={isSuspended}
                         />
                         <div className="ut-person-text">
-                          <strong title={fullName}>DS. {fullName}</strong>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <strong title={fullName}>DS. {fullName}</strong>
+                            {p.flagStatus === 'FLAGGED' && (
+                              <span
+                                className="status-pill warn"
+                                style={{ fontSize: 10.5, padding: '1px 7px', lineHeight: 1.4 }}
+                                title={`Đang gắn cờ cảnh báo (${p.upheldCount30d ?? 0} khiếu nại / 30 ngày)`}
+                              >
+                                Cần chú ý
+                              </span>
+                            )}
+                          </div>
                           <span title={contact}>{contact}</span>
                         </div>
                       </div>

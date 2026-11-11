@@ -25,6 +25,7 @@ import {
 } from 'lucide-react'
 import { getFeeChangeRequests, getPharmacistApplications, getPharmacistDetail, vndText } from '../../services/api'
 import { getDocumentSignedUrl } from '../pharmacist/approvalUtils'
+import PharmacistFlagPanel from './PharmacistFlagModal'
 
 export function isExpired(val) {
   if (val === null || val === undefined || val === '') return false
@@ -106,6 +107,7 @@ export default function PharmacistDetailModal({
   onAction, // (pharmacist, 'suspend' | 'activate') => void
   onToggleReviewer, // (pharmacist) => void
   togglingReviewerIds = {},
+  onFlagDismissSuccess,
 }) {
   const [activeTab, setActiveTab] = useState('general') // 'general' | 'docs' | 'profile' | 'bank'
   const [detail, setDetail] = useState(null)
@@ -120,6 +122,7 @@ export default function PharmacistDetailModal({
   const [keepSuspendOpen, setKeepSuspendOpen] = useState(false)
   const [keepSuspendReason, setKeepSuspendReason] = useState('')
   const [feeHistory, setFeeHistory] = useState([])
+  const [showFlagDetail, setShowFlagDetail] = useState(false)
 
   const targetPharmacistId = pharmacist?.user_id || pharmacist?.id
 
@@ -134,6 +137,7 @@ export default function PharmacistDetailModal({
       setKeepSuspendOpen(false)
       setKeepSuspendReason('')
       setFeeHistory([])
+      setShowFlagDetail(false)
       setActiveTab('general')
       return
     }
@@ -656,65 +660,10 @@ export default function PharmacistDetailModal({
         style={{
           display: 'inline-flex',
           alignItems: 'center',
-          gap: 10,
+          gap: 8,
           flexWrap: 'wrap',
         }}
-        title={reviewerTooltip}
       >
-        <button
-          type="button"
-          role="switch"
-          aria-checked={isReviewer}
-          aria-label={`Quyền kiểm duyệt chuyên môn của DS. ${fullName}`}
-          disabled={reviewerToggleDisabled}
-          onClick={() => onToggleReviewer && onToggleReviewer(p)}
-          title={reviewerTooltip}
-          style={{
-            position: 'relative',
-            width: 40,
-            height: 22,
-            borderRadius: 9999,
-            border: 'none',
-            padding: 2,
-            background: isReviewer
-              ? isSuspended
-                ? '#d97706'
-                : 'var(--forest)'
-              : '#cbd5e1',
-            cursor: reviewerToggleDisabled ? 'not-allowed' : 'pointer',
-            opacity: isSuspended && !isReviewer ? 0.5 : 1,
-            transition: 'background 0.2s ease, opacity 0.2s ease',
-            display: 'inline-flex',
-            alignItems: 'center',
-            flexShrink: 0,
-          }}
-        >
-          <span
-            style={{
-              width: 18,
-              height: 18,
-              borderRadius: '50%',
-              background: '#ffffff',
-              boxShadow: '0 1px 3px rgba(0, 0, 0, 0.2)',
-              transform: isReviewer ? 'translateX(18px)' : 'translateX(0)',
-              transition: 'transform 0.2s ease',
-              display: 'grid',
-              placeItems: 'center',
-            }}
-          >
-            {isTogglingReviewer && (
-              <Loader2
-                style={{
-                  width: 11,
-                  height: 11,
-                  color: 'var(--forest)',
-                  animation: 'spin 1s linear infinite',
-                }}
-              />
-            )}
-          </span>
-        </button>
-
         {isReviewer ? (
           <span
             className={`ud-state ${isSuspended ? 'warn' : 'ok'}`}
@@ -728,29 +677,9 @@ export default function PharmacistDetailModal({
             <span>Kiểm duyệt viên</span>
           </span>
         ) : (
-          <span
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              padding: '2px 10px',
-              borderRadius: 9999,
-              fontSize: 12,
-              fontWeight: 500,
-              background: '#f1f5f9',
-              color: '#64748b',
-              border: '1px solid #e2e8f0',
-            }}
-          >
-            Không
-          </span>
+          <span className="ud-state neutral">Không</span>
         )}
       </div>
-
-      {isSuspended && !isReviewer && (
-        <span style={{ fontSize: 11.5, color: '#64748b' }}>
-          Không thể cấp quyền kiểm duyệt cho dược sĩ đang bị tạm ngưng
-        </span>
-      )}
 
       {isSuspended && isReviewer && (
         <div
@@ -1049,17 +978,13 @@ export default function PharmacistDetailModal({
                   </div>
                 )}
 
-                <div className="ud-general">
+                <div className="ud-stack">
                   <section className="ud-section" aria-labelledby="ud-ph-contact">
                     <h3 id="ud-ph-contact">Thông tin liên hệ & Cơ bản</h3>
                     <dl className="ud-list">
                       <Row label="Họ và tên">DS. {fullName}</Row>
                       <Row label="Số điện thoại">{phone}</Row>
                       <Row label="Email">{email}</Row>
-                      <Row label="Nơi công tác">{workplace}</Row>
-                      <Row label="Kinh nghiệm">
-                        {expYears > 0 ? `${expYears} năm kinh nghiệm` : 'Dược sĩ mới tốt nghiệp'}
-                      </Row>
                       <Row label="Giá tư vấn">{vndText(p.consultation_fee_vnd)}</Row>
                       {feeHistory.length > 0 && (
                         <Row label="Lịch sử đổi giá">
@@ -1083,19 +1008,22 @@ export default function PharmacistDetailModal({
                           {isSuspended ? 'Tạm ngưng' : 'Đang hoạt động'}
                         </span>
                       </Row>
-                      <Row label="Quyền kiểm duyệt chuyên môn">
-                        {renderReviewerControl()}
-                      </Row>
                       <Row label="Trực tuyến tư vấn">
                         <span className={`ud-state ${isOnDuty ? 'ok' : 'warn'}`}>
                           {isOnDuty ? 'Đang trực tuyến' : 'Ngoại tuyến'}
                         </span>
                       </Row>
-                      <Row label="Số CCHN" isMono>
-                        {licenceNumber}
+                      <Row label="Quyền kiểm duyệt chuyên môn">
+                        {renderReviewerControl()}
                       </Row>
-                      <Row label="Ngày cấp CCHN">
-                        {licenceIssuedOn ? formatDateOnly(licenceIssuedOn) : '-'}
+                      <Row label="Cảnh báo khiếu nại">
+                        {p.flagStatus === 'FLAGGED' ? (
+                          <span className="ud-state warn">Cần chú ý</span>
+                        ) : p.flagStatus === 'DISMISSED' ? (
+                          <span className="ud-state neutral">Đã bỏ qua</span>
+                        ) : (
+                          <span className="ud-state ok">Bình thường</span>
+                        )}
                       </Row>
                       <Row label="Ngày tham gia">{formatDateTime(createdAt)}</Row>
                       <Row label="Cập nhật lần cuối">{formatDateTime(p.updated_at || createdAt)}</Row>
@@ -1669,7 +1597,7 @@ export default function PharmacistDetailModal({
                   </div>
                 )}
 
-                <div className="ud-general">
+                <div className="ud-stack">
                   <section className="ud-section" aria-labelledby="ud-ph-cchn">
                     <h3 id="ud-ph-cchn">Chứng chỉ hành nghề (CCHN)</h3>
                     <dl className="ud-list">
@@ -1687,7 +1615,63 @@ export default function PharmacistDetailModal({
                             : 'Đủ điều kiện hành nghề'}
                         </span>
                       </Row>
+                      <div className="ud-row" style={{ alignItems: 'center' }}>
+                        <dt>Cảnh báo khiếu nại</dt>
+                        <dd
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 12,
+                            flexWrap: 'wrap',
+                            margin: 0,
+                          }}
+                        >
+                          {p.flagStatus === 'FLAGGED' ? (
+                            <span className="ud-state warn" style={{ color: '#b45309' }}>
+                              Cần chú ý ({p.upheldCount30d ?? 0} khiếu nại / 30 ngày)
+                            </span>
+                          ) : p.flagStatus === 'DISMISSED' ? (
+                            <span className="ud-state neutral">
+                              Đã bỏ qua{(p.upheldCount30d ?? 0) > 0 ? ` (${p.upheldCount30d} khiếu nại / 30 ngày)` : ''}
+                            </span>
+                          ) : (
+                            <span className="ud-state ok">
+                              Bình thường{(p.upheldCount30d ?? 0) > 0 ? ` (${p.upheldCount30d} khiếu nại / 30 ngày)` : ''}
+                            </span>
+                          )}
+
+                          <button
+                            type="button"
+                            className="ud-copy"
+                            onClick={() => setShowFlagDetail((prev) => !prev)}
+                            style={{
+                              borderRadius: 9999,
+                              padding: '3px 12px',
+                              fontSize: 12,
+                              color: showFlagDetail ? 'var(--forest)' : undefined,
+                              borderColor: showFlagDetail ? 'var(--forest)' : undefined,
+                              background: showFlagDetail ? 'var(--pale)' : '#fff',
+                            }}
+                          >
+                            <span>{showFlagDetail ? 'Ẩn chi tiết cờ' : 'Xem chi tiết cờ'}</span>
+                          </button>
+                        </dd>
+                      </div>
                     </dl>
+
+                    {showFlagDetail && (
+                      <div style={{ marginTop: 8 }}>
+                        <PharmacistFlagPanel
+                          pharmacist={p}
+                          onClose={() => setShowFlagDetail(false)}
+                          onDismissSuccess={() => {
+                            setDetail((prev) => (prev ? { ...prev, flagStatus: 'DISMISSED' } : prev))
+                            if (onFlagDismissSuccess) onFlagDismissSuccess()
+                          }}
+                        />
+                      </div>
+                    )}
                   </section>
 
                   <section className="ud-section" aria-labelledby="ud-ph-spec">
@@ -1732,58 +1716,13 @@ export default function PharmacistDetailModal({
                     </dl>
                   </section>
                 </div>
-
-                {Array.isArray(p.pharmacist_credentials) && p.pharmacist_credentials.length > 0 && (
-                  <section className="ud-section" aria-labelledby="ud-ph-creds">
-                    <h3 id="ud-ph-creds">Danh sách văn bằng, chứng chỉ & CME</h3>
-                    <div className="table-wrap" style={{ border: '1px solid var(--line)', borderRadius: 8, marginTop: 10 }}>
-                      <table>
-                        <thead>
-                          <tr>
-                            <th>Loại</th>
-                            <th>Tên / Số hiệu</th>
-                            <th>Cơ quan cấp</th>
-                            <th>Ngày cấp</th>
-                            <th>Ngày hết hạn</th>
-                            <th style={{ textAlign: 'center' }}>Trạng thái</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {p.pharmacist_credentials.map((c, cIdx) => {
-                            const isCchn = String(c?.kind || '').toUpperCase() === 'CCHN' || /cchn/i.test(c?.title)
-                            const isCredExpired = !isCchn && (c?.expired === true || isExpired(c?.expires_on))
-                            const issuedDate = c?.issued_on || (isCchn ? licenceIssuedOn : null)
-                            return (
-                              <tr key={c.id || c.reference || cIdx}>
-                                <td><strong>{c.kind || 'CHỨNG CHỈ'}</strong></td>
-                                <td>{c.title || c.reference || '—'}</td>
-                                <td>{c.issuer || '—'}</td>
-                                <td>{issuedDate ? formatDateOnly(issuedDate) : '-'}</td>
-                                <td>{isCchn ? '—' : (c.expires_on ? formatDateOnly(c.expires_on) : '-')}</td>
-                                <td style={{ textAlign: 'center' }}>
-                                  {isCchn ? (
-                                    <span className="ud-state ok">Đã xác thực</span>
-                                  ) : isCredExpired ? (
-                                    <span className="ud-state danger">Hết hạn</span>
-                                  ) : (
-                                    <span className="ud-state ok">Còn hiệu lực</span>
-                                  )}
-                                </td>
-                              </tr>
-                            )
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  </section>
-                )}
               </div>
             )}
 
             {/* ════════ TAB 4: TÀI KHOẢN THỤ HƯỞNG (THEO DESIGN USERDETAILMODAL) ════════ */}
             {activeTab === 'bank' && (
               <div className="ud-stack">
-                <div className="ud-general">
+                <div className="ud-stack">
                   <section className="ud-section" aria-labelledby="ud-ph-bank">
                     <h3 id="ud-ph-bank">Thông tin tài khoản ngân hàng</h3>
                     <dl className="ud-list">

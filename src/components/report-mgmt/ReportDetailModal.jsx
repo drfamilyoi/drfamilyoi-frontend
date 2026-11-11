@@ -475,6 +475,12 @@ export default function ReportDetailModal({
     consultation?.topic || consultation?.title || consultation?.reason || null
   const consultationTime =
     consultation?.start_time || consultation?.created_at || consultation?.time || null
+  const isPharmacistFlagged = Boolean(
+    data.pharmacist_flagged ||
+    data.session?.pharmacist?.flagged ||
+    consultation?.pharmacist?.flagged ||
+    consultation?.pharmacist_flagged
+  )
 
   // Đính kèm & Giao dịch
   const attachments = Array.isArray(data.attachments) ? data.attachments : []
@@ -698,7 +704,20 @@ export default function ReportDetailModal({
                   <dl className="ud-list">
                     {data.topic === 'CONSULTATION' || pharmacistName ? (
                       <>
-                        <Row label="Dược sĩ phụ trách">{pharmacistName || 'Đang cập nhật'}</Row>
+                        <Row label="Dược sĩ phụ trách">
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <span>{pharmacistName || 'Đang cập nhật'}</span>
+                            {isPharmacistFlagged && (
+                              <span
+                                className="status-pill warn"
+                                style={{ fontSize: 11, padding: '2px 8px', fontWeight: 600 }}
+                                title="Dược sĩ này đang có cờ cảnh báo khiếu nại"
+                              >
+                                Cần chú ý
+                              </span>
+                            )}
+                          </div>
+                        </Row>
                         <Row label="Chủ đề tư vấn">{consultationTopic || 'Tư vấn sử dụng thuốc'}</Row>
                         <Row label="Thời gian thực hiện">{formatDateTime(consultationTime)}</Row>
                         <Row label="Chủ đề">{topicCfg.label}</Row>

@@ -522,6 +522,12 @@ export default function ReportTable({
                 const waiting = formatWaitingTime(report.created_at, isResolved)
                 const clinical = getClinicalSummary(report)
                 const reason = report.reason || report.content || report.description || 'Không có mô tả chi tiết'
+                const isPharmacistFlagged = Boolean(
+                  report.pharmacist_flagged ||
+                  report.session?.pharmacist?.flagged ||
+                  report.consultation?.pharmacist?.flagged ||
+                  report.consultation_session?.pharmacist?.flagged
+                )
 
                 return (
                   <tr
@@ -562,19 +568,34 @@ export default function ReportTable({
                     {/* 2. Liên quan đến (Dược sĩ hoặc phiên tư vấn) */}
                     <td>
                       <div className="ut-person-text" style={{ lineHeight: 1.35, minWidth: 0 }}>
-                        <strong
-                          title={target.title}
-                          style={{
-                            fontSize: 13,
-                            color: target.isPharmacist ? 'var(--forest)' : 'var(--ink)',
-                            fontWeight: 500,
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
-                          {target.title}
-                        </strong>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <strong
+                            title={target.title}
+                            style={{
+                              fontSize: 13,
+                              color: target.isPharmacist ? 'var(--forest)' : 'var(--ink)',
+                              fontWeight: 500,
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {target.title}
+                          </strong>
+                          {isPharmacistFlagged && (
+                            <span
+                              className="status-pill warn"
+                              style={{
+                                fontSize: 10.5,
+                                padding: '1px 6px',
+                                lineHeight: 1.2,
+                              }}
+                              title="Dược sĩ này đang có cờ cảnh báo khiếu nại"
+                            >
+                              Cần chú ý
+                            </span>
+                          )}
+                        </div>
                         <span
                           title={target.sub}
                           style={{
