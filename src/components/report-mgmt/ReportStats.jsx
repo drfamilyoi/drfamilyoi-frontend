@@ -10,19 +10,19 @@ export default function ReportStats({ stats = {} }) {
   const openCount = Number(stats.open ?? stats.open_count ?? stats.OPEN ?? 0)
   const inProgress = Number(stats.in_progress ?? stats.inProgress ?? stats.IN_PROGRESS ?? 0)
   const resolved = Number(stats.resolved ?? stats.resolved_count ?? stats.RESOLVED ?? 0)
-  const overdueCount = Number(stats.overdue ?? stats.overdue_count ?? 0)
+  const safetyCount = Number(stats.safety ?? stats.safety_count ?? 0)
   const highPriorityCount = Number(stats.high_priority ?? stats.highPriority ?? 0)
 
   const pendingTotal = openCount + inProgress
   const resolveRate = total > 0 ? Math.round((resolved / total) * 100) : 100
 
   let pendingDetail = `${openCount} mới tiếp nhận · ${inProgress} đang xử lý`
-  if (highPriorityCount > 0 && overdueCount > 0) {
-    pendingDetail = `${highPriorityCount} ca ưu tiên cao · ${overdueCount} ca quá 48 giờ`
+  if (safetyCount > 0 && highPriorityCount > 0) {
+    pendingDetail = `${safetyCount} ca khẩn cấp (An toàn) · ${highPriorityCount} ca ưu tiên cao`
+  } else if (safetyCount > 0) {
+    pendingDetail = `${safetyCount} ca khẩn cấp (An toàn) cần xử lý`
   } else if (highPriorityCount > 0) {
-    pendingDetail = `${highPriorityCount} ca ưu tiên cao cần xử lý gấp`
-  } else if (overdueCount > 0) {
-    pendingDetail = `${overdueCount} yêu cầu chờ quá 48 giờ`
+    pendingDetail = `${highPriorityCount} ca ưu tiên cao · ${openCount} mới tiếp nhận`
   }
 
   const items = [
@@ -38,7 +38,7 @@ export default function ReportStats({ stats = {} }) {
       value: pendingTotal,
       detail: pendingDetail,
       icon: AlertTriangle,
-      danger: highPriorityCount > 0 || overdueCount > 0,
+      danger: safetyCount > 0 || highPriorityCount > 0,
     },
     {
       label: 'ĐÃ GIẢI QUYẾT',

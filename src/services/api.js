@@ -296,6 +296,10 @@ export const getAdminReports = (params = {}) => {
   const query = { ...params }
   if (query.status === 'ALL') delete query.status
   if (query.topic === 'ALL') delete query.topic
+  if (query.queue === 'ALL') delete query.queue
+  if (query.priority === 'ALL') delete query.priority
+  if (query.category === 'ALL') delete query.category
+  if (query.assignee === 'ALL') delete query.assignee
   return api.get('/admin/reports', { params: clean(query) })
 }
 
@@ -308,6 +312,100 @@ export const updateAdminReport = (id, data = {}) => {
     admin_notes: data.adminNotes ?? data.admin_notes ?? '',
   }
   return api.patch(`/admin/reports/${id}`, payload)
+}
+
+export const claimAdminReport = (id) => api.post(`/admin/reports/${id}/claim`)
+
+export const unassignAdminReport = (id) => api.post(`/admin/reports/${id}/unassign`)
+
+export const reassignAdminReport = (id, assigneeId) =>
+  api.post(`/admin/reports/${id}/reassign`, { assigneeId })
+
+export const reclassifyAdminReport = (id, { category, reason }) =>
+  api.post(`/admin/reports/${id}/reclassify`, {
+    category,
+    reason: String(reason || '').trim(),
+  })
+
+export const getReportRoutingRules = () => api.get('/admin/report-routing-rules')
+
+export const updateReportRoutingRules = async (payload) => {
+  try {
+    return await api.put('/admin/report-routing-rules', payload)
+  } catch (err) {
+    const status = err?.response?.status || err?.status
+    if (status === 405 || status === 404) {
+      return await api.patch('/admin/report-routing-rules', payload)
+    }
+    throw err
+  }
+}
+
+export const getAdminUsers = async () => {
+  const results = []
+  const seenIds = new Set()
+
+  const addAdmin = (u) => {
+    const id = u?.id || u?.user_id || u?._id
+    if (!id || seenIds.has(String(id))) return
+    seenIds.add(String(id))
+    results.push(u)
+  }
+
+  // 1. Truy vấn trực tiếp bảng users của Supabase với role ADMIN
+  try {
+    const { data: sbUsers } = await supabase
+      .from('users')
+      .select('id, full_name, email, phone, role, avatar_url')
+      .ilike('role', 'admin')
+    if (Array.isArray(sbUsers)) {
+      sbUsers.forEach(addAdmin)
+    }
+  } catch (e) {
+    console.warn('[API] Supabase users query skipped:', e)
+  }
+
+  // 2. Bổ sung tài khoản Admin đang đăng nhập hiện tại từ Supabase Auth
+  try {
+    const { data: authData } = await supabase.auth.getUser()
+    if (authData?.user) {
+      const u = authData.user
+      const emailPrefix = u.email ? u.email.split('@')[0] : 'admin'
+      addAdmin({
+        id: u.id,
+        full_name: u.user_metadata?.full_name || u.user_metadata?.name || emailPrefix,
+        username: u.user_metadata?.username || emailPrefix,
+        email: u.email,
+        role: 'ADMIN',
+      })
+    }
+  } catch (e) {
+    console.warn('[API] Supabase auth getUser skipped:', e)
+  }
+
+  // 3. Fallback qua endpoint /admin/users (lọc nghiêm ngặt role === 'admin')
+  if (results.length === 0) {
+    try {
+      const res = await api.get('/admin/users', { params: { role: 'ADMIN' } })
+      const list = Array.isArray(res?.data)
+        ? res.data
+        : Array.isArray(res?.users)
+        ? res.users
+        : Array.isArray(res)
+        ? res
+        : []
+      list.forEach((u) => {
+        const r = String(u.role || u.user_role || u.system_role || u.users?.role || '').toLowerCase().trim()
+        if (r === 'admin' || r === 'super_admin' || u.is_admin === true || u.isAdmin === true) {
+          addAdmin(u)
+        }
+      })
+    } catch (err) {
+      console.warn('[API] Could not fetch admin users:', err)
+    }
+  }
+
+  return results
 }
 
 // ──────────────────────────────────────────

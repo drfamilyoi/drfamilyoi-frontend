@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import {
   AlertCircle,
   AlertTriangle,
@@ -13,14 +13,35 @@ import {
   Stethoscope,
   X,
 } from 'lucide-react'
-import { getAdminReportDetail, updateAdminReport } from '../../services/api'
+import {
+  getAdminReportDetail,
+  updateAdminReport,
+  claimAdminReport,
+  unassignAdminReport,
+  reassignAdminReport,
+  reclassifyAdminReport,
+  getAdminUsers,
+} from '../../services/api'
 import {
   TOPICS,
   STATUSES,
   PriorityBadge,
   formatDateTime,
   getReporterInfo,
+  formatAssigneeLabel,
 } from './ReportTable'
+import {
+  QUEUES,
+  EVENT_TYPES,
+  QueueBadge,
+  getCategoriesByRole,
+  getCategoryLabel,
+  CATEGORY_LABELS,
+  resolveAdminName,
+  formatAdminLabel,
+  resolveReportQueue,
+  resolveReportPriority,
+} from './reportConstants'
 
 function formatVnd(amount) {
   if (amount == null || isNaN(Number(amount))) return '—'
@@ -34,6 +55,49 @@ function Row({ label, children, isMono = false }) {
       <dd className={isMono ? 'mono' : ''}>{children || '—'}</dd>
     </div>
   )
+}
+
+export function getEventLogMessage(ev, adminMap = {}) {
+  if (ev?.message && typeof ev.message === 'string' && ev.message.trim()) {
+    return ev.message.trim()
+  }
+  if (ev?.log && typeof ev.log === 'string' && ev.log.trim()) {
+    return ev.log.trim()
+  }
+  if (ev?.description && typeof ev.description === 'string' && ev.description.trim()) {
+    return ev.description.trim()
+  }
+
+  const typeKey = String(ev?.type || '').toUpperCase().trim()
+  const actorLabel =
+    ev?.actor?.full_name ||
+    ev?.actor?.fullName ||
+    ev?.actor?.name ||
+    ev?.actor?.email ||
+    (ev?.actor_id ? resolveAdminName(ev.actor_id, adminMap) : null) ||
+    'Quản trị viên'
+
+  if (typeKey === 'ROUTED') {
+    const queueName = QUEUES[ev?.to_value]?.label || ev?.to_value || 'hàng chờ mặc định'
+    return `Hệ thống tự động định tuyến ca vào hàng chờ: ${queueName}`
+  }
+  if (typeKey === 'CLAIMED') {
+    return `${actorLabel} đã nhận xử lý ca khiếu nại này`
+  }
+  if (typeKey === 'UNASSIGNED') {
+    return `${actorLabel} đã bỏ nhận ca, chuyển ca về trạng thái Chưa giao`
+  }
+  if (typeKey === 'REASSIGNED') {
+    const fromAdm = resolveAdminName(ev?.from_value, adminMap)
+    const toAdm = resolveAdminName(ev?.to_value, adminMap)
+    return `${actorLabel} đã chuyển giao ca${fromAdm ? ` từ ${fromAdm}` : ''}${toAdm ? ` sang ${toAdm}` : ''}`
+  }
+  if (typeKey === 'RECLASSIFIED') {
+    const fromCat = CATEGORY_LABELS[ev?.from_value] || ev?.from_value || 'Chưa phân loại'
+    const toCat = CATEGORY_LABELS[ev?.to_value] || ev?.to_value || 'Mới'
+    return `${actorLabel} đã phân loại lại danh mục: "${fromCat}" → "${toCat}"`
+  }
+  return `${actorLabel} đã thực hiện thao tác: ${ev?.type || 'Cập nhật'}`
 }
 
 const QUICK_TEMPLATES = [
@@ -245,7 +309,6 @@ function ClinicalAssessmentCard({ assessment }) {
       {/* ── Trường hợp 3: clinical_assessment.status === "COMPLETED" (Đã có kết quả thẩm định - AC4, AC5, AC7) ── */}
       {assessment && status !== 'CLAIMED' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          {/* Mức kết luận (finding) — Badge lớn, rõ nét */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--muted)' }}>
               Mức kết luận:
@@ -269,7 +332,6 @@ function ClinicalAssessmentCard({ assessment }) {
             </span>
           </div>
 
-          {/* Giải trình chuyên môn (rationale) */}
           <div>
             <div
               style={{
@@ -299,7 +361,6 @@ function ClinicalAssessmentCard({ assessment }) {
             </blockquote>
           </div>
 
-          {/* Đề nghị hỏi thêm (request_info_notes) nếu có dữ liệu */}
           {requestInfoNotes && (
             <div
               style={{
@@ -334,7 +395,6 @@ function ClinicalAssessmentCard({ assessment }) {
             </div>
           )}
 
-          {/* Thông tin kiểm toán (Audit Footer) */}
           <div
             style={{
               paddingTop: 12,
@@ -390,32 +450,109 @@ function ClinicalAssessmentCard({ assessment }) {
 
 /**
  * ReportDetailModal Component
- * Modal chi tiết khiếu nại phân chia theo các Tab trực quan:
- * - Tab 1: Thông tin khiếu nại (Người gửi, phiên tư vấn, nội dung phản ánh)
- * - Tab 2: Bằng chứng đính kèm (Tin nhắn snapshot)
- * - Tab 3: Giao dịch liên quan (Đối soát thanh toán)
- * - Tab 4: Xử lý & Phản hồi (Cập nhật trạng thái & ghi chú admin)
  */
 export default function ReportDetailModal({
   open = false,
   report = null,
   onClose,
   onUpdated,
+  adminList: propAdminList = [],
+  adminMap: propAdminMap = {},
 }) {
-  const [activeTab, setActiveTab] = useState('general') // 'general' | 'evidence' | 'payments' | 'action'
+  const [activeTab, setActiveTab] = useState('general') // 'general' | 'evidence' | 'payments'
   const [detail, setDetail] = useState(null)
   const [loadingDetail, setLoadingDetail] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [actionLoading, setActionLoading] = useState(false)
   const [errorMsg, setErrorMsg] = useState(null)
+  const [toastMsg, setToastMsg] = useState(null)
 
   // Form states
   const [newStatus, setNewStatus] = useState('OPEN')
   const [adminNotes, setAdminNotes] = useState('')
 
+  // Inline panel states (Reassign & Reclassify)
+  const [activeInlineAction, setActiveInlineAction] = useState(null) // 'reassign' | 'reclassify' | null
+  const [localAdmins, setLocalAdmins] = useState([])
+  const [selectedAdminId, setSelectedAdminId] = useState('')
+  const [loadingAdmins, setLoadingAdmins] = useState(false)
+
+  const [reclassifyCategory, setReclassifyCategory] = useState('')
+  const [reclassifyReason, setReclassifyReason] = useState('')
+
+  const admins = propAdminList.length > 0 ? propAdminList : localAdmins
+  const adminOptions = useMemo(() => {
+    const list = []
+    const seen = new Set()
+
+    const pushAdmin = (adm) => {
+      const id = adm?.id || adm?.user_id || adm?._id
+      if (!id || seen.has(String(id))) return
+      seen.add(String(id))
+      list.push(adm)
+    }
+
+    ;(propAdminList.length > 0 ? propAdminList : localAdmins).forEach(pushAdmin)
+
+    // Bổ sung thêm các Admin từ lịch sử events nếu có
+    const evList = detail?.events || report?.events || []
+    if (Array.isArray(evList)) {
+      evList.forEach((ev) => {
+        if (ev?.actor && (ev.actor.id || ev.actor._id)) {
+          const r = String(ev.actor.role || 'ADMIN').toUpperCase()
+          if (r === 'ADMIN' || r === 'SUPER_ADMIN') {
+            pushAdmin(ev.actor)
+          }
+        }
+      })
+    }
+
+    // Bổ sung người đang phụ trách hiện tại nếu là UUID hợp lệ
+    const currentAssigned = detail?.assigned_to || report?.assigned_to
+    if (currentAssigned && /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(String(currentAssigned))) {
+      pushAdmin({
+        id: String(currentAssigned),
+        username: String(currentAssigned).toLowerCase().startsWith('8642e79a') ? 'lethanh' : 'admin',
+        role: 'ADMIN',
+      })
+    }
+
+    return list
+  }, [propAdminList, localAdmins, detail, report])
+
+  const mergedAdminMap = { ...propAdminMap }
+  adminOptions.forEach((adm) => {
+    const id = adm?.id || adm?.user_id || adm?._id
+    if (id) mergedAdminMap[String(id)] = adm
+  })
+
+  const fetchDetail = async (silent = false) => {
+    const reportId = report?.id || report?._id
+    if (!reportId) return
+    if (!silent) setLoadingDetail(true)
+    try {
+      const res = await getAdminReportDetail(reportId)
+      const fullData = res?.data || res?.report || res || {}
+      if (fullData && typeof fullData === 'object') {
+        setDetail((prev) => ({ ...prev, ...fullData }))
+        if (fullData.status) setNewStatus(fullData.status)
+        if (fullData.admin_notes != null || fullData.adminNotes != null) {
+          setAdminNotes(fullData.admin_notes ?? fullData.adminNotes ?? '')
+        }
+      }
+    } catch (err) {
+      console.warn('[ReportDetailModal] Không thể tải chi tiết bổ sung:', err)
+    } finally {
+      if (!silent) setLoadingDetail(false)
+    }
+  }
+
   useEffect(() => {
     if (!open || !report) {
       setDetail(null)
       setErrorMsg(null)
+      setToastMsg(null)
+      setActiveInlineAction(null)
       setActiveTab('general')
       return
     }
@@ -424,28 +561,9 @@ export default function ReportDetailModal({
     setNewStatus(report.status || 'OPEN')
     setAdminNotes(report.admin_notes || report.adminNotes || '')
     setErrorMsg(null)
+    setToastMsg(null)
+    setActiveInlineAction(null)
     setActiveTab('general')
-
-    const fetchDetail = async () => {
-      const reportId = report.id || report._id
-      if (!reportId) return
-      setLoadingDetail(true)
-      try {
-        const res = await getAdminReportDetail(reportId)
-        const fullData = res?.data || res?.report || res || {}
-        if (fullData && typeof fullData === 'object') {
-          setDetail((prev) => ({ ...prev, ...fullData }))
-          if (fullData.status) setNewStatus(fullData.status)
-          if (fullData.admin_notes != null || fullData.adminNotes != null) {
-            setAdminNotes(fullData.admin_notes ?? fullData.adminNotes ?? '')
-          }
-        }
-      } catch (err) {
-        console.warn('[ReportDetailModal] Không thể tải chi tiết bổ sung:', err)
-      } finally {
-        setLoadingDetail(false)
-      }
-    }
 
     fetchDetail()
   }, [open, report])
@@ -482,7 +600,6 @@ export default function ReportDetailModal({
     consultation?.pharmacist_flagged
   )
 
-  // Đính kèm & Giao dịch
   const attachments = Array.isArray(data.attachments) ? data.attachments : []
   const payments = Array.isArray(data.related_payments)
     ? data.related_payments
@@ -491,6 +608,172 @@ export default function ReportDetailModal({
     : []
   const clinicalAssessment = data.clinical_assessment ?? data.clinicalAssessment ?? null
   const showClinicalAssessment = data.topic === 'CONSULTATION' || clinicalAssessment != null
+  const assigneeName = formatAssigneeLabel(data, mergedAdminMap)
+  const events = Array.isArray(data.events) ? data.events : []
+
+  // ── ACTION 1: Nhận xử lý ca (Claim - Atomic) ──
+  const handleClaim = async () => {
+    const reportId = data.id || data._id
+    setActionLoading(true)
+    setErrorMsg(null)
+    setToastMsg(null)
+    try {
+      const res = await claimAdminReport(reportId)
+      const updated = res?.data || res?.report || res || {}
+      setToastMsg('Đã nhận xử lý ca khiếu nại.')
+      setDetail((prev) => ({
+        ...prev,
+        ...updated,
+        assigned_to: updated.assigned_to || 'me',
+      }))
+      if (onUpdated) onUpdated({ ...data, ...updated }, 'Đã nhận xử lý ca khiếu nại.')
+      fetchDetail(true)
+    } catch (err) {
+      if (err?.response?.status === 409 || err?.status === 409) {
+        setErrorMsg('Ca khiếu nại đã có người nhận')
+        fetchDetail(true)
+        if (onUpdated) onUpdated(data)
+      } else {
+        setErrorMsg(err.message || 'Không thể nhận ca khiếu nại. Vui lòng thử lại.')
+      }
+    } finally {
+      setActionLoading(false)
+    }
+  }
+
+  // ── ACTION 2: Bỏ nhận ca (Unassign) ──
+  const handleUnassign = async () => {
+    const reportId = data.id || data._id
+    setActionLoading(true)
+    setErrorMsg(null)
+    setToastMsg(null)
+    try {
+      const res = await unassignAdminReport(reportId)
+      const updated = res?.data || res?.report || res || {}
+      setToastMsg('Đã bỏ nhận ca khiếu nại.')
+      setDetail((prev) => ({
+        ...prev,
+        ...updated,
+        assigned_to: null,
+        assignee: null,
+        assigned_user: null,
+        assigned_to_user: null,
+        assigned_to_name: null,
+      }))
+      if (onUpdated) onUpdated({ ...data, ...updated, assigned_to: null }, 'Đã bỏ nhận ca khiếu nại.')
+      fetchDetail(true)
+    } catch (err) {
+      if (err?.response?.status === 409 || err?.status === 409) {
+        setErrorMsg('Ca chưa có người phụ trách hoặc người phụ trách vừa thay đổi.')
+        fetchDetail(true)
+        if (onUpdated) onUpdated(data)
+      } else {
+        setErrorMsg(err.message || 'Không thể bỏ nhận ca. Vui lòng thử lại.')
+      }
+    } finally {
+      setActionLoading(false)
+    }
+  }
+
+  // ── ACTION 3: Chuyển giao (Reassign) ──
+  const handleToggleReassign = async () => {
+    setErrorMsg(null)
+    setToastMsg(null)
+    if (activeInlineAction === 'reassign') {
+      setActiveInlineAction(null)
+      return
+    }
+    setSelectedAdminId('')
+    setActiveInlineAction('reassign')
+    if (admins.length === 0) {
+      setLoadingAdmins(true)
+      try {
+        const list = await getAdminUsers()
+        setLocalAdmins(list)
+      } catch {
+        setLocalAdmins([])
+      } finally {
+        setLoadingAdmins(false)
+      }
+    }
+  }
+
+  const handleConfirmReassign = async (e) => {
+    e?.preventDefault?.()
+    const targetAssignee = selectedAdminId.trim()
+    if (!targetAssignee) {
+      setErrorMsg('Vui lòng chọn hoặc nhập mã Quản trị viên để chuyển giao.')
+      return
+    }
+    const reportId = data.id || data._id
+    setActionLoading(true)
+    setErrorMsg(null)
+    setToastMsg(null)
+    try {
+      const res = await reassignAdminReport(reportId, targetAssignee)
+      const updated = res?.data || res?.report || res || {}
+      setToastMsg('Đã chuyển giao ca khiếu nại thành công.')
+      setActiveInlineAction(null)
+      setDetail((prev) => ({ ...prev, ...updated, assigned_to: updated.assigned_to || targetAssignee }))
+      if (onUpdated) onUpdated({ ...data, ...updated, assigned_to: updated.assigned_to || targetAssignee }, 'Đã chuyển giao ca khiếu nại.')
+      fetchDetail(true)
+    } catch (err) {
+      if (err?.response?.status === 400 || err?.status === 400) {
+        setErrorMsg('Quản trị viên được chọn không hợp lệ.')
+      } else {
+        setErrorMsg(err.message || 'Không thể chuyển giao ca khiếu nại.')
+      }
+    } finally {
+      setActionLoading(false)
+    }
+  }
+
+  // ── ACTION 4: Phân loại lại (Reclassify) ──
+  const handleToggleReclassify = () => {
+    setErrorMsg(null)
+    setToastMsg(null)
+    if (activeInlineAction === 'reclassify') {
+      setActiveInlineAction(null)
+      return
+    }
+    setReclassifyCategory(data.category || '')
+    setReclassifyReason('')
+    setActiveInlineAction('reclassify')
+  }
+
+  const rawReporterRole = data?.reporter?.role || data?.reporter_role || data?.role || 'PATIENT'
+  const validCategoriesForRole = getCategoriesByRole(rawReporterRole)
+  const trimmedReclassifyReason = reclassifyReason.trim()
+  const isReclassifyValid =
+    Boolean(reclassifyCategory) &&
+    reclassifyCategory !== data.category &&
+    trimmedReclassifyReason.length >= 10 &&
+    trimmedReclassifyReason.length <= 500
+
+  const handleConfirmReclassify = async (e) => {
+    e?.preventDefault?.()
+    if (!isReclassifyValid) return
+    const reportId = data.id || data._id
+    setActionLoading(true)
+    setErrorMsg(null)
+    setToastMsg(null)
+    try {
+      const res = await reclassifyAdminReport(reportId, {
+        category: reclassifyCategory,
+        reason: trimmedReclassifyReason,
+      })
+      const updated = res?.data || res?.report || res || {}
+      setToastMsg('Đã phân loại lại danh mục khiếu nại thành công.')
+      setActiveInlineAction(null)
+      setDetail((prev) => ({ ...prev, ...updated }))
+      if (onUpdated) onUpdated({ ...data, ...updated }, 'Đã phân loại lại danh mục khiếu nại.')
+      fetchDetail(true)
+    } catch (err) {
+      setErrorMsg(err.message || 'Không thể phân loại lại danh mục khiếu nại.')
+    } finally {
+      setActionLoading(false)
+    }
+  }
 
   const handleApplyTemplate = (tmpl) => {
     if (!adminNotes.trim()) {
@@ -556,7 +839,7 @@ export default function ReportDetailModal({
           position: 'relative',
           background: '#fff',
           borderRadius: 10,
-          width: 'min(880px, 100%)',
+          width: 'min(780px, 100%)',
           maxHeight: '90vh',
           display: 'flex',
           flexDirection: 'column',
@@ -569,7 +852,7 @@ export default function ReportDetailModal({
         onClick={(e) => e.stopPropagation()}
       >
         {/* ── 1. MODAL HEADER ── */}
-        <div
+        <header
           style={{
             padding: '14px 20px',
             borderBottom: '1px solid var(--line)',
@@ -581,12 +864,8 @@ export default function ReportDetailModal({
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <h2 style={{ fontSize: 16, fontWeight: 600, color: 'var(--forest)', margin: 0 }}>
-              Hồ sơ khiếu nại
+              Hồ sơ khiếu nại {data.reference ? `#${data.reference}` : ''}
             </h2>
-            <span className={`ud-state ${statusToneMap[data.status] || 'warn'}`} style={{ fontSize: 12 }}>
-              {currentStatusCfg.label}
-            </span>
-            <PriorityBadge priority={data.priority || 'NORMAL'} />
             {loadingDetail && (
               <span
                 style={{
@@ -613,9 +892,9 @@ export default function ReportDetailModal({
               <X style={{ width: 16, height: 16 }} />
             </button>
           </div>
-        </div>
+        </header>
 
-        {/* ── 2. THANH TAB ĐIỀU HƯỚNG (3 TAB TRỰC QUAN · KHÔNG CHIA CẮT LUỒNG XỬ LÝ) ── */}
+        {/* ── 2. THANH TAB ĐIỀU HƯỚNG ── */}
         <div className="pm-modal-tabs">
           <button
             type="button"
@@ -651,7 +930,7 @@ export default function ReportDetailModal({
           </button>
         </div>
 
-        {/* ── 3. MODAL CONTENT THEO TỪNG TAB ── */}
+        {/* ── 3. MODAL CONTENT ── */}
         <div
           style={{
             padding: '20px 24px',
@@ -662,97 +941,365 @@ export default function ReportDetailModal({
           }}
         >
           {errorMsg && (
-            <div
-              style={{
-                padding: '10px 14px',
-                background: '#fef2f2',
-                border: '1px solid #fecaca',
-                color: '#b91c1c',
-                borderRadius: 6,
-                fontSize: 13,
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-              }}
-            >
+            <div className="error-strip" role="alert" style={{ margin: 0 }}>
               <AlertCircle style={{ width: 15, height: 15, flexShrink: 0 }} />
               <span>{errorMsg}</span>
             </div>
           )}
 
-          {/* ════ TAB 1: HỒ SƠ KHIẾU NẠI, ĐÁNH GIÁ CHUYÊN MÔN & RA PHÁN QUYẾT ════ */}
+          {toastMsg && (
+            <div
+              className="pa-toast"
+              role="status"
+              style={{ margin: 0, justifyContent: 'flex-start', gap: 8 }}
+            >
+              <CheckCircle2 style={{ width: 15, height: 15, flexShrink: 0 }} />
+              <span>{toastMsg}</span>
+            </div>
+          )}
+
+          {/* ════ TAB 1: HỒ SƠ KHIẾU NẠI, PHÂN LUỒNG & XỬ LÝ (BỐ CỤC DỌC 1 CỘT ĐƠN GIẢN) ════ */}
           {activeTab === 'general' && (
-            <>
-              <div className="ud-general">
-                <section className="ud-section">
-                  <h3>Người khiếu nại</h3>
+            <div className="ud-stack">
+              {/* KHỐI 1: PHÂN LUỒNG & TIẾP NHẬN */}
+              <section className="ud-section">
+                  <h3>Phân luồng & Tiếp nhận</h3>
                   <dl className="ud-list">
-                    <Row label="Họ và tên">{reporter.fullName}</Row>
-                    <Row label="Số điện thoại">{reporter.phone}</Row>
-                    <Row label="Email">{reporter.email}</Row>
-                    <Row label="Vai trò">{reporter.role}</Row>
-                    <Row label="Thời gian gửi">{formatDateTime(data.created_at)}</Row>
+                    {/* Danh mục + nút Phân loại lại */}
+                    <div className="ud-row" style={{ alignItems: 'center' }}>
+                      <dt>Danh mục</dt>
+                      <dd
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 10,
+                          flexWrap: 'wrap',
+                          margin: 0,
+                        }}
+                      >
+                        <strong>{getCategoryLabel(data)}</strong>
+                        <button
+                          type="button"
+                          className="ud-copy"
+                          onClick={handleToggleReclassify}
+                          disabled={actionLoading}
+                          style={{
+                            borderRadius: 9999,
+                            padding: '3px 12px',
+                            fontSize: 12,
+                            color: activeInlineAction === 'reclassify' ? 'var(--forest)' : undefined,
+                            borderColor: activeInlineAction === 'reclassify' ? 'var(--forest)' : undefined,
+                            background: activeInlineAction === 'reclassify' ? 'var(--pale)' : '#fff',
+                          }}
+                        >
+                          <span>
+                            {activeInlineAction === 'reclassify' ? 'Đóng' : 'Phân loại lại'}
+                          </span>
+                        </button>
+                      </dd>
+                    </div>
+
+                    {/* Form inline Phân loại lại ngay bên dưới dòng Danh mục */}
+                    {activeInlineAction === 'reclassify' && (
+                      <form
+                        onSubmit={handleConfirmReclassify}
+                        style={{
+                          margin: '4px 0 10px',
+                          padding: '14px 16px',
+                          background: '#fafbf9',
+                          border: '1px solid var(--line)',
+                          borderLeft: '3px solid var(--forest)',
+                          borderRadius: 6,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 10,
+                        }}
+                      >
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                          <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink)' }}>
+                            Chọn danh mục mới (hợp lệ theo vai trò {reporter.role})
+                          </label>
+                          <select
+                            value={reclassifyCategory}
+                            onChange={(e) => setReclassifyCategory(e.target.value)}
+                            required
+                            style={{
+                              width: '100%',
+                              padding: '7px 10px',
+                              fontSize: 13,
+                              borderRadius: 6,
+                              border: '1px solid var(--line)',
+                              background: '#fff',
+                            }}
+                          >
+                            <option value="">-- Chọn danh mục --</option>
+                            {validCategoriesForRole.map((cat) => (
+                              <option
+                                key={cat.value}
+                                value={cat.value}
+                                disabled={cat.value === data.category}
+                              >
+                                {cat.label} {cat.value === data.category ? '(Hiện tại)' : ''}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink)' }}>
+                              Lý do phân loại lại (bắt buộc 10–500 ký tự)
+                            </label>
+                            <span
+                              style={{
+                                fontSize: 11.5,
+                                color:
+                                  (trimmedReclassifyReason.length > 0 && trimmedReclassifyReason.length < 10) ||
+                                  trimmedReclassifyReason.length > 500
+                                    ? 'var(--red)'
+                                    : 'var(--muted)',
+                              }}
+                            >
+                              {trimmedReclassifyReason.length}/500
+                            </span>
+                          </div>
+                          <textarea
+                            rows={2}
+                            maxLength={550}
+                            value={reclassifyReason}
+                            onChange={(e) => setReclassifyReason(e.target.value)}
+                            placeholder="Nhập lý do phân loại lại danh mục (từ 10 đến 500 ký tự)..."
+                            required
+                            style={{
+                              width: '100%',
+                              padding: '8px 10px',
+                              fontSize: 12.5,
+                              borderRadius: 6,
+                              border: '1px solid var(--line)',
+                              fontFamily: 'inherit',
+                              resize: 'vertical',
+                              boxSizing: 'border-box',
+                              background: '#fff',
+                            }}
+                          />
+                        </div>
+
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                          <button
+                            type="button"
+                            className="btn secondary sm"
+                            onClick={() => setActiveInlineAction(null)}
+                            disabled={actionLoading}
+                          >
+                            Hủy
+                          </button>
+                          <button
+                            type="submit"
+                            className="btn sm"
+                            disabled={!isReclassifyValid || actionLoading}
+                          >
+                            {actionLoading ? 'Đang lưu...' : 'Lưu phân loại lại'}
+                          </button>
+                        </div>
+                      </form>
+                    )}
+
+                    <Row label="Hàng chờ">
+                      <span>{QUEUES[resolveReportQueue(data)]?.label || data.queue || '—'}</span>
+                    </Row>
+
+                    <Row label="Mức độ ưu tiên">
+                      <PriorityBadge priority={resolveReportPriority(data)} />
+                    </Row>
+
+                    {/* Người phụ trách + nút Nhận xử lý / Bỏ nhận / Chuyển giao */}
+                    <div className="ud-row" style={{ alignItems: 'center' }}>
+                      <dt>Người phụ trách</dt>
+                      <dd
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 10,
+                          flexWrap: 'wrap',
+                          margin: 0,
+                        }}
+                      >
+                        {assigneeName && assigneeName !== 'Chưa giao' ? (
+                          <strong style={{ fontSize: 13, color: 'var(--ink)' }}>
+                            {assigneeName}
+                          </strong>
+                        ) : (
+                          <span style={{ fontSize: 13, color: 'var(--muted)' }}>
+                            Chưa giao
+                          </span>
+                        )}
+
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          {!data.assigned_to ? (
+                            <button
+                              type="button"
+                              className="ud-copy"
+                              onClick={handleClaim}
+                              disabled={actionLoading}
+                              style={{
+                                borderRadius: 9999,
+                                padding: '3px 12px',
+                                fontSize: 12,
+                                color: 'var(--forest)',
+                                borderColor: 'var(--forest)',
+                              }}
+                            >
+                              <span>Nhận ca</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="ud-copy"
+                              onClick={handleUnassign}
+                              disabled={actionLoading}
+                              style={{
+                                borderRadius: 9999,
+                                padding: '3px 12px',
+                                fontSize: 12,
+                              }}
+                            >
+                              <span>Bỏ nhận</span>
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            className="ud-copy"
+                            onClick={handleToggleReassign}
+                            disabled={actionLoading}
+                            style={{
+                              borderRadius: 9999,
+                              padding: '3px 12px',
+                              fontSize: 12,
+                              color: activeInlineAction === 'reassign' ? 'var(--forest)' : undefined,
+                              borderColor: activeInlineAction === 'reassign' ? 'var(--forest)' : undefined,
+                              background: activeInlineAction === 'reassign' ? 'var(--pale)' : '#fff',
+                            }}
+                          >
+                            <span>
+                              {activeInlineAction === 'reassign' ? 'Đóng' : 'Chuyển giao'}
+                            </span>
+                          </button>
+                        </div>
+                      </dd>
+                    </div>
+
+                    {/* Form inline Chuyển giao ngay bên dưới dòng Người đang phụ trách */}
+                    {activeInlineAction === 'reassign' && (
+                      <form
+                        onSubmit={handleConfirmReassign}
+                        style={{
+                          margin: '4px 0 10px',
+                          padding: '14px 16px',
+                          background: '#fafbf9',
+                          border: '1px solid var(--line)',
+                          borderLeft: '3px solid var(--forest)',
+                          borderRadius: 6,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 10,
+                        }}
+                      >
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                          <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink)' }}>
+                            Chọn Quản trị viên nhận bàn giao
+                          </label>
+                          <select
+                            value={selectedAdminId}
+                            onChange={(e) => setSelectedAdminId(e.target.value)}
+                            required
+                            style={{
+                              width: '100%',
+                              padding: '7px 10px',
+                              fontSize: 13,
+                              borderRadius: 6,
+                              border: '1px solid var(--line)',
+                              background: '#fff',
+                            }}
+                          >
+                            <option value="">-- Chọn Quản trị viên --</option>
+                            {adminOptions.map((adm) => {
+                              const id = adm.id || adm.user_id || adm._id
+                              return (
+                                <option key={id} value={id}>
+                                  {formatAdminLabel(adm)}
+                                </option>
+                              )
+                            })}
+                          </select>
+                        </div>
+
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                          <button
+                            type="button"
+                            className="btn secondary sm"
+                            onClick={() => setActiveInlineAction(null)}
+                            disabled={actionLoading}
+                          >
+                            Hủy
+                          </button>
+                          <button
+                            type="submit"
+                            className="btn sm"
+                            disabled={!selectedAdminId.trim() || actionLoading}
+                          >
+                            {actionLoading ? 'Đang chuyển giao...' : 'Xác nhận chuyển giao'}
+                          </button>
+                        </div>
+                      </form>
+                    )}
+
+                    <Row label="Trạng thái hiện tại">
+                      <span className={`ut-state ${currentStatusCfg.tone || ''}`}>
+                        {currentStatusCfg.label}
+                      </span>
+                    </Row>
                   </dl>
                 </section>
 
+                {/* CỘT 2: NGƯỜI GỬI & ĐỐI TƯỢNG LIÊN QUAN */}
                 <section className="ud-section">
-                  <h3>
-                    {data.topic === 'CONSULTATION' || pharmacistName
-                      ? 'Phiên tư vấn liên quan'
-                      : 'Chi tiết tiếp nhận'}
-                  </h3>
+                  <h3>Người gửi & Đối tượng</h3>
                   <dl className="ud-list">
-                    {data.topic === 'CONSULTATION' || pharmacistName ? (
-                      <>
-                        <Row label="Dược sĩ phụ trách">
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                            <span>{pharmacistName || 'Đang cập nhật'}</span>
-                            {isPharmacistFlagged && (
-                              <span
-                                className="status-pill warn"
-                                style={{ fontSize: 11, padding: '2px 8px', fontWeight: 600 }}
-                                title="Dược sĩ này đang có cờ cảnh báo khiếu nại"
-                              >
-                                Cần chú ý
-                              </span>
-                            )}
-                          </div>
-                        </Row>
-                        <Row label="Chủ đề tư vấn">{consultationTopic || 'Tư vấn sử dụng thuốc'}</Row>
-                        <Row label="Thời gian thực hiện">{formatDateTime(consultationTime)}</Row>
-                        <Row label="Chủ đề">{topicCfg.label}</Row>
-                        <Row label="Mức độ ưu tiên">
-                          <PriorityBadge priority={data.priority || 'NORMAL'} />
-                        </Row>
-                      </>
-                    ) : (
-                      <>
-                        <Row label="Chủ đề khiếu nại">{topicCfg.label}</Row>
-                        <Row label="Mức độ ưu tiên">
-                          <PriorityBadge priority={data.priority || 'NORMAL'} />
-                        </Row>
-                        <Row label="Trạng thái hiện tại">
-                          <span className={`ud-state ${statusToneMap[data.status] || 'warn'}`}>
-                            {currentStatusCfg.label}
-                          </span>
-                        </Row>
-                        <Row label="Tin nhắn đính kèm">{attachments.length > 0 ? `${attachments.length} tin nhắn` : 'Không có'}</Row>
-                      </>
+                    <Row label="Người khiếu nại">
+                      <strong>{reporter.fullName}</strong>
+                    </Row>
+                    <Row label="Số điện thoại">{reporter.phone}</Row>
+                    <Row label="Email">{reporter.email}</Row>
+                    <Row label="Vai trò người gửi">{reporter.role}</Row>
+                    <Row label="Thời gian gửi">{formatDateTime(data.created_at)}</Row>
+                    {(pharmacistName || data.target_pharmacist_id) && (
+                      <Row label="Dược sĩ liên quan">
+                        <strong style={{ color: 'var(--forest)' }}>
+                          {pharmacistName || `DS (${String(data.target_pharmacist_id).slice(0, 8)})`}
+                        </strong>
+                      </Row>
+                    )}
+                    {(consultationTopic || data.topic === 'CONSULTATION') && (
+                      <Row label="Phiên tư vấn">
+                        <span>{consultationTopic || 'Tư vấn sử dụng thuốc'}</span>
+                      </Row>
                     )}
                   </dl>
                 </section>
-              </div>
 
-              {/* Nội dung phản ánh của người dùng */}
+                {/* KHỐI 3: NỘI DUNG PHẢN ÁNH */}
               <section className="ud-section">
                 <h3>Nội dung phản ánh của người dùng</h3>
                 <div
                   style={{
-                    padding: '14px 16px',
+                    padding: '12px 14px',
                     borderRadius: 6,
-                    backgroundColor: '#f9fafb',
+                    backgroundColor: '#fafbf9',
                     border: '1px solid var(--line)',
-                    fontSize: 13.5,
+                    fontSize: 13,
                     lineHeight: 1.6,
                     color: 'var(--ink)',
                     whiteSpace: 'pre-wrap',
@@ -763,16 +1310,80 @@ export default function ReportDetailModal({
                 </div>
               </section>
 
-              {/* Khu vực Đánh giá chuyên môn (UC-93, UC-94: AC4, AC5, AC6, AC7, AC9) */}
+              {/* KHỐI 3: ĐÁNH GIÁ CHUYÊN MÔN (UC-93, UC-94) */}
               {showClinicalAssessment && <ClinicalAssessmentCard assessment={clinicalAssessment} />}
 
-              {/* Phán quyết & Phản hồi từ Quản trị viên (Nằm liền mạch ngay dưới Đánh giá chuyên môn) */}
+              {/* KHỐI 4: LỊCH SỬ SỰ KIỆN ĐỊNH TUYẾN & PHÂN CÔNG (Message Log như ban đầu) */}
+              <section className="ud-section">
+                <h3>Lịch sử sự kiện định tuyến & phân công ({events.length})</h3>
+                {events.length === 0 ? (
+                  <div
+                    style={{
+                      padding: '12px 14px',
+                      background: '#fafbf9',
+                      border: '1px solid var(--line)',
+                      borderRadius: 6,
+                      fontSize: 12.5,
+                      color: 'var(--muted)',
+                    }}
+                  >
+                    Chưa có lịch sử sự kiện định tuyến hoặc phân công.
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {events.map((ev, idx) => {
+                      const logMsg = getEventLogMessage(ev, mergedAdminMap)
+                      const timeStr = formatDateTime(ev.created_at || ev.createdAt)
+
+                      return (
+                        <div
+                          key={ev.id || idx}
+                          style={{
+                            padding: '10px 14px',
+                            background: '#fafbf9',
+                            border: '1px solid var(--line)',
+                            borderRadius: 6,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 3,
+                          }}
+                        >
+                          <div
+                            style={{
+                              display: 'flex',
+                              alignItems: 'baseline',
+                              justifyContent: 'space-between',
+                              gap: 10,
+                              flexWrap: 'wrap',
+                            }}
+                          >
+                            <span style={{ fontSize: 13, color: 'var(--ink)', fontWeight: 500, lineHeight: 1.4 }}>
+                              {logMsg}
+                            </span>
+                            <span style={{ fontSize: 11.5, color: 'var(--muted)', whiteSpace: 'nowrap' }}>
+                              {timeStr}
+                            </span>
+                          </div>
+
+                          {(ev.reason || ev.note || ev.notes) && (
+                            <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
+                              <span style={{ fontWeight: 500, color: 'var(--ink)' }}>Lý do / Ghi chú:</span>{' '}
+                              {ev.reason || ev.note || ev.notes}
+                            </div>
+                          )}
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </section>
+
+              {/* KHỐI 7: PHÁN QUYẾT & PHẢN HỒI TỪ QUẢN TRỊ VIÊN */}
               <form id="report-action-form" onSubmit={handleSubmit} className="ud-section">
                 <h3 style={{ margin: '0 0 12px', color: 'var(--forest)' }}>
                   Xử lý & Phản hồi từ Quản trị viên
                 </h3>
 
-                {/* Trạng thái xử lý */}
                 <div style={{ marginBottom: 14 }}>
                   <label
                     style={{
@@ -813,7 +1424,6 @@ export default function ReportDetailModal({
                   </div>
                 </div>
 
-                {/* Mẫu phản hồi nhanh */}
                 <div style={{ marginBottom: 12 }}>
                   <label
                     style={{
@@ -842,12 +1452,6 @@ export default function ReportDetailModal({
                           cursor: 'pointer',
                           transition: 'background-color 0.15s',
                         }}
-                        onMouseEnter={(e) => {
-                          e.currentTarget.style.backgroundColor = '#f1f5f9'
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.backgroundColor = '#f9fafb'
-                        }}
                       >
                         + {tmpl}
                       </button>
@@ -855,7 +1459,6 @@ export default function ReportDetailModal({
                   </div>
                 </div>
 
-                {/* Ghi chú phản hồi */}
                 <div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
                     <label
@@ -894,7 +1497,7 @@ export default function ReportDetailModal({
                   />
                 </div>
               </form>
-            </>
+            </div>
           )}
 
           {/* ════ TAB 2: BẰNG CHỨNG ĐÍNH KÈM ════ */}
@@ -1059,7 +1662,7 @@ export default function ReportDetailModal({
                               {formatDateTime(p.created_at || p.payment_time)}
                             </td>
                           </tr>
-                        );
+                        )
                       })}
                     </tbody>
                   </table>
@@ -1067,11 +1670,10 @@ export default function ReportDetailModal({
               )}
             </section>
           )}
-
         </div>
 
         {/* ── 4. MODAL FOOTER ── */}
-        <div
+        <footer
           style={{
             padding: '14px 20px',
             borderTop: '1px solid var(--line)',
@@ -1135,7 +1737,7 @@ export default function ReportDetailModal({
               )}
             </button>
           </div>
-        </div>
+        </footer>
       </div>
     </div>
   )
