@@ -6,6 +6,14 @@ import {
   MessageSquare,
   Search,
 } from 'lucide-react'
+import {
+  PRIORITIES,
+  ALL_CATEGORIES,
+  QueueBadge,
+  getCategoryLabel,
+  resolveAdminName,
+  formatAdminLabel,
+} from './reportConstants'
 
 export function translateRole(role = '') {
   const r = String(role || '').toUpperCase().trim()
@@ -27,82 +35,22 @@ export const TOPICS = {
 }
 
 export const STATUSES = {
-  OPEN: { label: 'Mới tiếp nhận', tone: 'warning' },
-  IN_PROGRESS: { label: 'Đang xử lý', tone: 'warning' },
-  RESOLVED: { label: 'Đã giải quyết', tone: 'positive' },
+  OPEN: { label: 'Mới tiếp nhận', tone: 'danger' },
+  IN_PROGRESS: { label: 'Đang xử lý', tone: 'warn' },
+  RESOLVED: { label: 'Đã giải quyết', tone: 'ok' },
 }
 
-export const PRIORITIES = {
-  HIGH: {
-    label: 'Ưu tiên cao',
-    bg: '#fef2f2',
-    border: '#fecaca',
-    color: '#b91c1c',
-    isHigh: true,
-  },
-  NORMAL: {
-    label: 'Bình thường',
-    bg: '#f8faf9',
-    border: '#d6dfd4',
-    color: '#3f5243',
-    isHigh: false,
-  },
-  LOW: {
-    label: 'Thấp',
-    bg: '#f1f5f9',
-    border: '#e2e8f0',
-    color: '#64748b',
-    isHigh: false,
-  },
-}
+export { PRIORITIES }
 
-export function PriorityBadge({ priority = 'NORMAL', size = 'sm', minimal = false }) {
+export function PriorityBadge({ priority = 'NORMAL' }) {
   const key = String(priority || 'NORMAL').toUpperCase().trim()
-  const cfg = PRIORITIES[key] || PRIORITIES.NORMAL
-  const isSm = size === 'sm'
-
-  if (minimal && !cfg.isHigh) {
-    return (
-      <span
-        title={`Mức độ ưu tiên: ${cfg.label}`}
-        style={{
-          fontSize: 12,
-          fontWeight: 500,
-          color: key === 'LOW' ? '#94a3b8' : '#475569',
-          whiteSpace: 'nowrap',
-        }}
-      >
-        {cfg.label}
-      </span>
-    )
+  if (key === 'HIGH') {
+    return <span style={{ color: '#b91c1c', fontWeight: 600 }}>Cao</span>
   }
-
-  return (
-    <span
-      title={cfg.isHigh ? 'Mức độ ưu tiên cao / Nguy cấp' : `Mức độ ưu tiên: ${cfg.label}`}
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: 4,
-        padding: isSm ? '2px 8px' : '3px 10px',
-        borderRadius: 9999,
-        fontSize: isSm ? 11.5 : 12,
-        fontWeight: cfg.isHigh ? 700 : 500,
-        backgroundColor: cfg.bg,
-        color: cfg.color,
-        border: `1px solid ${cfg.border}`,
-        whiteSpace: 'nowrap',
-      }}
-    >
-      {cfg.isHigh && (
-        <AlertTriangle
-          aria-hidden="true"
-          style={{ width: isSm ? 12 : 13, height: isSm ? 12 : 13, color: '#dc2626', flexShrink: 0 }}
-        />
-      )}
-      <span>{cfg.label}</span>
-    </span>
-  )
+  if (key === 'LOW') {
+    return <span className="ut-cell-muted">Thấp</span>
+  }
+  return <span>Bình thường</span>
 }
 
 export function getClinicalSummary(report) {
@@ -220,54 +168,29 @@ export function formatDateTime(iso) {
   return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-/**
- * Tính thời gian "Đã chờ" từ lúc tạo khiếu nại.
- * Nếu chưa xử lý mà quá 48h (2 ngày) thì đánh dấu quá hạn màu đỏ.
- */
-export function formatWaitingTime(createdAt, isResolved = false) {
-  if (isResolved) {
-    return { text: 'Đã hoàn tất', isOverdue: false, isWarning: false }
-  }
-  if (!createdAt) {
-    return { text: '—', isOverdue: false, isWarning: false }
-  }
-
-  const created = new Date(createdAt).getTime()
-  if (isNaN(created)) return { text: '—', isOverdue: false, isWarning: false }
-
-  const diffMs = Math.max(0, Date.now() - created)
-  const diffMinutes = Math.floor(diffMs / (1000 * 60))
-  const diffHours = Math.floor(diffMs / (1000 * 60 * 60))
-  const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24))
-
-  if (diffMinutes < 60) {
-    return { text: `${Math.max(1, diffMinutes)} phút`, isOverdue: false, isWarning: false }
-  }
-  if (diffHours < 24) {
-    return { text: `${diffHours} giờ`, isOverdue: false, isWarning: diffHours >= 12 }
-  }
-  return {
-    text: `${diffDays} ngày`,
-    isOverdue: diffDays >= 2,
-    isWarning: diffDays >= 1,
-  }
-}
-
-/**
- * Xác định đối tượng bị khiếu nại / liên quan (Dược sĩ, phiên tư vấn, giao dịch, ứng dụng)
- */
 export function getRelatedTarget(report) {
+  if (!report) return { title: 'Hệ thống', sub: null, isPharmacist: false }
+
   const consultation = report?.consultation || report?.consultation_session || report?.session
-  const pharmacist = consultation?.pharmacist || report?.pharmacist
+  const pharmacist = consultation?.pharmacist || report?.pharmacist || report?.target_pharmacist
   const pharmacistName =
     consultation?.pharmacist_name ||
+    consultation?.pharmacist?.full_name ||
+    consultation?.pharmacist?.fullName ||
     pharmacist?.full_name ||
+    pharmacist?.fullName ||
     report?.pharmacist_name ||
+    report?.target_pharmacist_name ||
     null
 
+  const sessionRef =
+    consultation?.id ||
+    report?.session_id ||
+    report?.consultation_id ||
+    report?.consultation_session_id
+
   if (pharmacistName) {
-    const nameStr = String(pharmacistName)
-    const sessionRef = consultation?.id || report?.session_id
+    const nameStr = String(pharmacistName).trim()
     return {
       title: nameStr.startsWith('DS.') ? nameStr : `DS. ${nameStr}`,
       sub: sessionRef ? `Phiên #${String(sessionRef).slice(0, 6)}` : 'Phiên tư vấn',
@@ -275,24 +198,53 @@ export function getRelatedTarget(report) {
     }
   }
 
-  if (report?.topic === 'CONSULTATION') {
+  if (report?.target_pharmacist_id || report?.pharmacist_id) {
+    const rawId = String(report.target_pharmacist_id || report.pharmacist_id)
     return {
-      title: 'Phiên tư vấn',
-      sub: report?.session_id ? `Phiên #${String(report.session_id).slice(0, 6)}` : 'Dược sĩ phụ trách',
+      title: `Dược sĩ (${rawId.slice(0, 8)})`,
+      sub: sessionRef ? `Phiên #${String(sessionRef).slice(0, 6)}` : 'Phiên tư vấn',
       isPharmacist: true,
     }
   }
 
-  if (report?.topic === 'PAYMENT') {
-    const pay = report?.related_payments?.[0] || report?.payments?.[0]
+  // Nếu người bị phản ánh là Bệnh nhân (ví dụ: Dược sĩ khiếu nại bệnh nhân)
+  const targetUser = report?.target_user || report?.reported_user
+  const targetUserName = targetUser?.full_name || targetUser?.fullName || report?.target_user_name
+  if (targetUserName) {
     return {
-      title: pay?.gateway ? `Cổng ${pay.gateway}` : 'Thanh toán dịch vụ',
-      sub: pay?.reference || 'Gói dịch vụ',
+      title: String(targetUserName).trim(),
+      sub: 'Bệnh nhân',
       isPharmacist: false,
     }
   }
 
-  if (report?.topic === 'TECHNICAL') {
+  const cat = String(report?.category || '').toUpperCase().trim()
+  const topic = String(report?.topic || '').toUpperCase().trim()
+
+  if (
+    cat === 'CONSULTATION_QUALITY' ||
+    cat === 'PHARMACIST_CONDUCT' ||
+    cat === 'SAFETY' ||
+    topic === 'CONSULTATION' ||
+    sessionRef
+  ) {
+    return {
+      title: 'Phiên tư vấn',
+      sub: sessionRef ? `Phiên #${String(sessionRef).slice(0, 6)}` : 'Dược sĩ phụ trách',
+      isPharmacist: true,
+    }
+  }
+
+  if (cat === 'PAYMENT' || cat === 'PAYOUT' || topic === 'PAYMENT') {
+    const pay = report?.related_payments?.[0] || report?.payments?.[0]
+    return {
+      title: cat === 'PAYOUT' ? 'Đối soát thu nhập' : pay?.gateway ? `Cổng ${pay.gateway}` : 'Thanh toán dịch vụ',
+      sub: pay?.reference || (cat === 'PAYOUT' ? 'Thu nhập dược sĩ' : 'Gói dịch vụ'),
+      isPharmacist: false,
+    }
+  }
+
+  if (cat === 'TECHNICAL' || topic === 'TECHNICAL') {
     return {
       title: 'Ứng dụng DrFamilyOi',
       sub: 'Tính năng hệ thống',
@@ -302,7 +254,7 @@ export function getRelatedTarget(report) {
 
   return {
     title: 'Hệ thống',
-    sub: 'Khiếu nại chung',
+    sub: null,
     isPharmacist: false,
   }
 }
@@ -329,23 +281,48 @@ export function getAttachmentCount(report) {
   return 0
 }
 
+export function formatAssigneeLabel(report, adminMap = {}) {
+  const assignee = report?.assignee || report?.assigned_user || report?.assigned_to_user
+  if (assignee) {
+    return formatAdminLabel(assignee)
+  }
+  if (report?.assigned_to_name) {
+    const name = report.assigned_to_name
+    const username = report.assigned_to_username || (report.assigned_to_email ? report.assigned_to_email.split('@')[0] : '')
+    if (name && username && name.toLowerCase() !== username.toLowerCase()) {
+      return `${name} (@${username})`
+    }
+    return name
+  }
+  if (report?.assigned_to) {
+    return resolveAdminName(report.assigned_to, adminMap)
+  }
+  return null
+}
+
 /**
  * ReportTable Component
- * Bảng dữ liệu khiếu nại:
- * - Đã xóa cột "Mã khiếu nại" theo yêu cầu, tập trung trực tiếp vào Người gửi và Đối tượng liên quan.
- * - Cột "Liên quan đến" thể hiện dược sĩ / phiên tư vấn.
- * - Cột "Bằng chứng" hiển thị icon kèm số, trống khi không có.
- * - Cột "Đã chờ" tính toán thời gian và cảnh báo đỏ khi quá hạn SLA.
- * - Cả hàng có thể bấm được để mở chi tiết & xử lý.
  */
 export default function ReportTable({
   reports = [],
   loading = false,
   pagination = { page: 0, totalPages: 1, totalItems: 0, size: 10 },
-  filters = { search: '', status: 'ALL', topic: 'ALL' },
+  filters = {
+    search: '',
+    status: 'ALL',
+    topic: 'ALL',
+    queue: 'ALL',
+    priority: 'ALL',
+    category: 'ALL',
+    assignee: 'ALL',
+  },
   onFilterChange,
   onPageChange,
   onSelectReport,
+  onClaimReport,
+  claimingId = null,
+  adminList = [],
+  adminMap = {},
 }) {
   const [searchInput, setSearchInput] = useState(filters.search || '')
 
@@ -355,20 +332,43 @@ export default function ReportTable({
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      if (searchInput !== filters.search) {
+      if (searchInput !== (filters.search || '')) {
         onFilterChange({ ...filters, search: searchInput })
       }
     }, 350)
     return () => clearTimeout(timer)
   }, [searchInput])
 
-  const handleTopicChange = (e) => {
-    onFilterChange({ ...filters, topic: e.target.value })
+  const handleQueueChange = (queueVal) => {
+    onFilterChange({ ...filters, queue: queueVal })
   }
 
   return (
     <section className="panel" style={{ borderRadius: 8, overflow: 'hidden' }}>
-      {/* ── TOOLBAR TÌM KIẾM & CHỦ ĐỀ ── */}
+      {/* ── THANH TAB LỌC HÀNG CHỜ (QUEUE TABS ĐỒNG BỘ DESIGN SYSTEM) ── */}
+      <div className="pm-modal-tabs" style={{ padding: '0 16px' }}>
+        {[
+          { key: 'ALL', label: 'Tất cả hàng chờ' },
+          { key: 'SAFETY', label: 'An toàn' },
+          { key: 'CLINICAL', label: 'Chuyên môn' },
+          { key: 'FINANCE', label: 'Tài chính' },
+          { key: 'SUPPORT', label: 'Hỗ trợ' },
+        ].map((q) => {
+          const isActive = (filters.queue || 'ALL') === q.key
+          return (
+            <button
+              key={q.key}
+              type="button"
+              className={`pm-modal-tab ${isActive ? 'active' : ''}`}
+              onClick={() => handleQueueChange(q.key)}
+            >
+              <span>{q.label}</span>
+            </button>
+          )
+        })}
+      </div>
+
+      {/* ── TOOLBAR TÌM KIẾM & BỘ LỌC ── */}
       <div
         className="toolbar"
         style={{
@@ -379,7 +379,7 @@ export default function ReportTable({
           backgroundColor: '#fff',
         }}
       >
-        <div className="search" style={{ flex: '1 1 260px', minWidth: 220 }}>
+        <div className="search" style={{ flex: '1 1 240px', minWidth: 200 }}>
           <Search aria-hidden="true" style={{ width: 15, height: 15, color: 'var(--muted)' }} />
           <input
             type="search"
@@ -390,26 +390,40 @@ export default function ReportTable({
           />
         </div>
 
-        {/* Lọc theo chủ đề */}
+        {/* Lọc theo Danh mục */}
         <select
-          value={filters.topic}
-          onChange={handleTopicChange}
-          aria-label="Lọc theo chủ đề"
-          style={{ minWidth: 145, borderRadius: 6 }}
+          value={filters.category || 'ALL'}
+          onChange={(e) => onFilterChange({ ...filters, category: e.target.value })}
+          aria-label="Lọc theo danh mục"
+          style={{ minWidth: 150, borderRadius: 6 }}
         >
-          <option value="ALL">Tất cả chủ đề</option>
-          <option value="CONSULTATION">Tư vấn</option>
-          <option value="PAYMENT">Thanh toán</option>
-          <option value="TECHNICAL">Lỗi kỹ thuật</option>
-          <option value="OTHER">Khác</option>
+          <option value="ALL">Tất cả danh mục</option>
+          {ALL_CATEGORIES.map((c) => (
+            <option key={c.value} value={c.value}>
+              {c.label}
+            </option>
+          ))}
         </select>
 
-        {/* Lọc theo trạng thái (đồng bộ với 3 ô card) */}
+        {/* Lọc theo Mức ưu tiên */}
+        <select
+          value={filters.priority || 'ALL'}
+          onChange={(e) => onFilterChange({ ...filters, priority: e.target.value })}
+          aria-label="Lọc theo mức ưu tiên"
+          style={{ minWidth: 135, borderRadius: 6 }}
+        >
+          <option value="ALL">Tất cả ưu tiên</option>
+          <option value="HIGH">Cao</option>
+          <option value="NORMAL">Bình thường</option>
+          <option value="LOW">Thấp</option>
+        </select>
+
+        {/* Lọc theo Trạng thái */}
         <select
           value={filters.status || 'ALL'}
           onChange={(e) => onFilterChange({ ...filters, status: e.target.value })}
           aria-label="Lọc theo trạng thái"
-          style={{ minWidth: 155, borderRadius: 6 }}
+          style={{ minWidth: 145, borderRadius: 6 }}
         >
           <option value="ALL">Tất cả trạng thái</option>
           <option value="PENDING">Cần xử lý (Tồn đọng)</option>
@@ -417,97 +431,33 @@ export default function ReportTable({
           <option value="IN_PROGRESS">Đang xử lý</option>
           <option value="RESOLVED">Đã giải quyết</option>
         </select>
-
-        {/* Sắp xếp theo mức độ ưu tiên (sortBy: priority) */}
-        <select
-          value={filters.sortBy || ''}
-          onChange={(e) => onFilterChange({ ...filters, sortBy: e.target.value })}
-          aria-label="Sắp xếp khiếu nại"
-          style={{ minWidth: 165, borderRadius: 6 }}
-        >
-          <option value="">Sắp xếp: Thời gian chờ</option>
-          <option value="priority">Sắp xếp: Ưu tiên cao trước</option>
-        </select>
       </div>
 
-      {/* ── BẢNG DỮ LIỆU (7 CỘT CÂN ĐỐI · TRÁNH DÀN TRẢI & AI-SLOP) ── */}
-      <div className="table-wrap" style={{ overflowX: 'auto', minHeight: 280 }}>
-        <table
-          style={{
-            width: '100%',
-            minWidth: 960,
-            tableLayout: 'fixed',
-            borderCollapse: 'collapse',
-            textAlign: 'left',
-          }}
-        >
-          <colgroup>
-            <col style={{ width: '15%' }} />
-            <col style={{ width: '16%' }} />
-            <col style={{ width: '27%' }} />
-            <col style={{ width: '15%' }} />
-            <col style={{ width: '11%' }} />
-            <col style={{ width: '9%' }} />
-            <col style={{ width: '7%' }} />
-          </colgroup>
+      {/* ── BẢNG DỮ LIỆU ── */}
+      <div className="table-wrap">
+        <table>
           <thead>
             <tr>
-              <th>NGƯỜI GỬI</th>
-              <th>LIÊN QUAN ĐẾN</th>
-              <th>NỘI DUNG PHẢN ÁNH</th>
-              <th>THẨM ĐỊNH Y KHOA</th>
-              <th>ƯU TIÊN & ĐÃ CHỜ</th>
-              <th>TRẠNG THÁI</th>
-              <th style={{ textAlign: 'right' }}>THAO TÁC</th>
+              <th style={{ width: '18%' }}>NGƯỜI GỬI</th>
+              <th style={{ width: '18%' }}>ĐỐI TƯỢNG</th>
+              <th style={{ width: '22%' }}>DANH MỤC</th>
+              <th style={{ width: '10%' }}>ƯU TIÊN</th>
+              <th style={{ width: '15%' }}>NGƯỜI PHỤ TRÁCH</th>
+              <th style={{ width: '12%' }}>TRẠNG THÁI</th>
+              <th style={{ textAlign: 'right', width: '5%', minWidth: 90 }}>THAO TÁC</th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
-              Array.from({ length: 5 }).map((_, i) => (
-                <tr key={`skel-${i}`}>
-                  <td><div style={{ width: '85%', height: 16, background: '#f1f5f9', borderRadius: 4 }} /></td>
-                  <td><div style={{ width: '85%', height: 16, background: '#f1f5f9', borderRadius: 4 }} /></td>
-                  <td><div style={{ width: '92%', height: 16, background: '#f1f5f9', borderRadius: 4 }} /></td>
-                  <td><div style={{ width: '80%', height: 16, background: '#f1f5f9', borderRadius: 4 }} /></td>
-                  <td><div style={{ width: '72%', height: 16, background: '#f1f5f9', borderRadius: 4 }} /></td>
-                  <td><div style={{ width: 80, height: 16, background: '#f1f5f9', borderRadius: 4 }} /></td>
-                  <td style={{ textAlign: 'right' }}><div style={{ width: 52, height: 26, background: '#f1f5f9', borderRadius: 4, marginLeft: 'auto' }} /></td>
-                </tr>
-              ))
+              <tr>
+                <td colSpan={7} style={{ textAlign: 'center', padding: '36px 0', color: 'var(--muted)' }}>
+                  Đang tải danh sách khiếu nại từ máy chủ…
+                </td>
+              </tr>
             ) : reports.length === 0 ? (
               <tr>
-                <td colSpan={7} style={{ padding: '48px 20px', textAlign: 'center' }}>
-                  <div
-                    style={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      color: 'var(--muted)',
-                    }}
-                  >
-                    <div
-                      style={{
-                        width: 44,
-                        height: 44,
-                        borderRadius: '50%',
-                        background: '#f8fafc',
-                        border: '1px solid #e2e8f0',
-                        display: 'grid',
-                        placeItems: 'center',
-                        marginBottom: 10,
-                        color: 'var(--muted)',
-                      }}
-                    >
-                      <MessageSquare style={{ width: 20, height: 20 }} />
-                    </div>
-                    <strong style={{ fontSize: 14, color: 'var(--ink)', marginBottom: 4 }}>
-                      Không có khiếu nại nào phù hợp
-                    </strong>
-                    <span style={{ fontSize: 12.5, maxWidth: 360 }}>
-                      Hiện tại không có khiếu nại nào theo điều kiện lọc này.
-                    </span>
-                  </div>
+                <td colSpan={7} style={{ textAlign: 'center', padding: '36px 0', color: 'var(--muted)' }}>
+                  Không tìm thấy khiếu nại phù hợp.
                 </td>
               </tr>
             ) : (
@@ -515,254 +465,112 @@ export default function ReportTable({
                 const refCode = getReferenceCode(report)
                 const { fullName, email, phone } = getReporterInfo(report)
                 const target = getRelatedTarget(report)
-                const topicCfg = TOPICS[report.topic] || TOPICS.OTHER
                 const isResolved = report.status === 'RESOLVED'
-                const statusCfg = STATUSES[report.status] || { label: report.status || 'Chưa rõ', tone: 'neutral' }
-                const attachCount = getAttachmentCount(report)
-                const waiting = formatWaitingTime(report.created_at, isResolved)
-                const clinical = getClinicalSummary(report)
-                const reason = report.reason || report.content || report.description || 'Không có mô tả chi tiết'
-                const isPharmacistFlagged = Boolean(
-                  report.pharmacist_flagged ||
-                  report.session?.pharmacist?.flagged ||
-                  report.consultation?.pharmacist?.flagged ||
-                  report.consultation_session?.pharmacist?.flagged
-                )
+                const statusCfg = STATUSES[report.status] || { label: report.status || 'Chưa rõ', tone: '' }
+                const reason = report.reason || report.content || report.description || ''
+                const assigneeName = formatAssigneeLabel(report, adminMap)
+                const canClaim = !report.assigned_to && !isResolved
+                const isClaiming = claimingId === (report.id || report._id)
+                const catLabel = getCategoryLabel(report)
 
                 return (
                   <tr
                     key={report.id || refCode}
                     onClick={() => onSelectReport(report)}
-                    style={{ cursor: 'pointer', transition: 'background-color 0.12s ease' }}
+                    style={{ cursor: 'pointer' }}
                   >
                     {/* 1. Người gửi */}
                     <td>
-                      <div className="ut-person-text" style={{ lineHeight: 1.35, minWidth: 0 }}>
+                      <div className="ut-person-text">
+                        <strong title={fullName}>{fullName}</strong>
+                        <span title={phone || email || ''}>{phone || email || '—'}</span>
+                      </div>
+                    </td>
+
+                    {/* 2. Đối tượng bị phản ánh */}
+                    <td>
+                      <div className="ut-person-text">
                         <strong
-                          title={fullName}
+                          title={target.title}
                           style={{
-                            fontSize: 13,
-                            color: 'var(--ink)',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
+                            color: target.isPharmacist ? 'var(--forest)' : 'inherit',
+                            fontWeight: target.isPharmacist ? 600 : 400,
                           }}
                         >
-                          {fullName}
+                          {target.title}
                         </strong>
-                        <span
-                          title={phone || email || ''}
-                          style={{
-                            fontSize: 11.5,
-                            color: 'var(--muted)',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
-                          {phone || email || '—'}
-                        </span>
+                        {target.sub && <span title={target.sub}>{target.sub}</span>}
                       </div>
                     </td>
 
-                    {/* 2. Liên quan đến (Dược sĩ hoặc phiên tư vấn) */}
+                    {/* 3. Danh mục */}
                     <td>
-                      <div className="ut-person-text" style={{ lineHeight: 1.35, minWidth: 0 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                          <strong
-                            title={target.title}
-                            style={{
-                              fontSize: 13,
-                              color: target.isPharmacist ? 'var(--forest)' : 'var(--ink)',
-                              fontWeight: 500,
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap',
-                            }}
-                          >
-                            {target.title}
-                          </strong>
-                          {isPharmacistFlagged && (
-                            <span
-                              className="status-pill warn"
-                              style={{
-                                fontSize: 10.5,
-                                padding: '1px 6px',
-                                lineHeight: 1.2,
-                              }}
-                              title="Dược sĩ này đang có cờ cảnh báo khiếu nại"
-                            >
-                              Cần chú ý
-                            </span>
-                          )}
-                        </div>
-                        <span
-                          title={target.sub}
-                          style={{
-                            fontSize: 11.5,
-                            color: 'var(--muted)',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
-                          {target.sub}
-                        </span>
+                      <div className="ut-person-text">
+                        <strong title={catLabel}>{catLabel}</strong>
+                        <span title={reason || ''}>{reason || 'Không có mô tả'}</span>
                       </div>
                     </td>
 
-                    {/* 3. Nội dung phản ánh (Gộp Chủ đề & Đính kèm thành dòng phụ chú tinh gọn) */}
-                    <td>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0 }}>
-                        <div
-                          title={reason}
-                          style={{
-                            fontSize: 12.5,
-                            color: 'var(--ink)',
-                            display: '-webkit-box',
-                            WebkitLineClamp: 2,
-                            WebkitBoxOrient: 'vertical',
-                            overflow: 'hidden',
-                            lineHeight: 1.45,
-                            wordBreak: 'break-word',
-                          }}
-                        >
-                          {reason}
-                        </div>
-                        <div
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 6,
-                            fontSize: 11.5,
-                            color: 'var(--muted)',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
-                          <span>{topicCfg.label}</span>
-                          {attachCount > 0 && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span
-                                style={{
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: 3.5,
-                                  color: 'var(--forest)',
-                                  fontWeight: 500,
-                                }}
-                              >
-                                <MessageSquare style={{ width: 11.5, height: 11.5 }} />
-                                {attachCount} tin nhắn
-                              </span>
-                            </>
-                          )}
-                        </div>
-                      </div>
+                    {/* 4. Ưu tiên */}
+                    <td className="ut-cell-text">
+                      <PriorityBadge priority={report.priority || 'NORMAL'} />
                     </td>
 
-                    {/* 4. Thẩm định y khoa (UC-93, UC-94) */}
-                    <td>
-                      {!clinical || clinical.state === 'NONE' ? (
-                        <span style={{ fontSize: 12, color: '#94a3b8' }}>—</span>
+                    {/* 5. Người phụ trách */}
+                    <td className="ut-cell-text">
+                      {assigneeName && assigneeName !== 'Chưa giao' ? (
+                        <strong title={assigneeName}>{assigneeName}</strong>
                       ) : (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, lineHeight: 1.35 }}>
-                          <div
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 6,
-                              fontSize: 12,
-                              fontWeight: clinical.isDanger ? 700 : 500,
-                              color: clinical.color,
-                              whiteSpace: 'nowrap',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                            }}
-                          >
-                            <span
-                              aria-hidden="true"
-                              style={{
-                                width: 6,
-                                height: 6,
-                                borderRadius: '50%',
-                                backgroundColor: clinical.dot,
-                                flexShrink: 0,
-                              }}
-                            />
-                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                              {clinical.label}
-                            </span>
-                          </div>
-                          {clinical.sub && (
-                            <span
-                              title={clinical.sub}
-                              style={{
-                                fontSize: 11,
-                                color: 'var(--muted)',
-                                paddingLeft: 12,
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                whiteSpace: 'nowrap',
-                              }}
-                            >
-                              {clinical.sub}
-                            </span>
-                          )}
-                        </div>
+                        <span className="ut-cell-muted">Chưa giao</span>
                       )}
-                    </td>
-
-                    {/* 5. Ưu tiên & Đã chờ */}
-                    <td>
-                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2, lineHeight: 1.35 }}>
-                        <PriorityBadge priority={report.priority || 'NORMAL'} minimal />
-                        <span
-                          style={{
-                            fontSize: 11.5,
-                            fontWeight: waiting.isOverdue ? 600 : 400,
-                            color: waiting.isOverdue
-                              ? '#dc2626'
-                              : waiting.isWarning
-                              ? '#b45309'
-                              : 'var(--muted)',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
-                          {isResolved || waiting.text === '—' ? waiting.text : `Đã chờ ${waiting.text}`}
-                        </span>
-                      </div>
                     </td>
 
                     {/* 6. Trạng thái */}
                     <td>
-                      <span className={`status ${statusCfg.tone}`}>
-                        <i aria-hidden="true" />
+                      <span className={`ut-state ${statusCfg.tone || ''}`}>
                         {statusCfg.label}
                       </span>
                     </td>
 
                     {/* 7. Thao tác */}
                     <td style={{ textAlign: 'right' }}>
-                      <button
-                        type="button"
-                        className="btn secondary"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          onSelectReport(report)
-                        }}
-                        style={{
-                          padding: '4px 10px',
-                          fontSize: 12,
-                          fontWeight: 500,
-                          borderRadius: 5,
-                          whiteSpace: 'nowrap',
-                          minWidth: 54,
-                          textAlign: 'center',
-                        }}
-                      >
-                        {isResolved ? 'Xem' : 'Xử lý'}
-                      </button>
+                      <div className="ut-actions">
+                        {canClaim && onClaimReport && (
+                          <button
+                            type="button"
+                            className="btn"
+                            disabled={isClaiming}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              onClaimReport(report)
+                            }}
+                            title="Nhận xử lý ca khiếu nại này"
+                            style={{
+                              height: 28,
+                              padding: '0 10px',
+                              fontSize: 12,
+                              fontWeight: 600,
+                              borderRadius: 6,
+                              whiteSpace: 'nowrap',
+                              lineHeight: 1,
+                            }}
+                          >
+                            <span>{isClaiming ? 'Đang nhận...' : 'Nhận ca'}</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="user-row-expand-btn"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            onSelectReport(report)
+                          }}
+                          title="Xem chi tiết khiếu nại"
+                          aria-label={`Xem chi tiết khiếu nại ${refCode}`}
+                        >
+                          <ChevronRight className="user-row-expand-icon" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 )
