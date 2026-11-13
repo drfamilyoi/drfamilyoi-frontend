@@ -30,6 +30,7 @@ import {
   getReporterInfo,
   formatAssigneeLabel,
 } from './ReportTable'
+import CallRecordingsSection from './CallRecordingsSection'
 import {
   QUEUES,
   EVENT_TYPES,
@@ -1601,6 +1602,10 @@ export default function ReportDetailModal({
                   })}
                 </div>
               )}
+              <CallRecordingsSection
+                reportId={data.id || data._id}
+                hasSession={Boolean(data.session_id || data.sessionId || data.session?.id)}
+              />
             </section>
           )}
 

@@ -325,6 +325,9 @@ export const getAdminReports = (params = {}) => {
 
 export const getAdminReportDetail = (id) => api.get(`/admin/reports/${id}`)
 
+/** fix #3: ghi âm cuộc gọi của phiên gắn với khiếu nại — `{items: [{id, callType, startedAt, durationSeconds, url, …}]}`. */
+export const getAdminReportRecordings = (id) => api.get(`/admin/reports/${id}/recordings`)
+
 export const updateAdminReport = (id, data = {}) => {
   const payload = {
     status: data.status,
