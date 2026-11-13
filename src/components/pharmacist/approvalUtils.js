@@ -108,31 +108,41 @@ export function getAppBank(app) {
 }
 
 export function getAppDocuments(app) {
-  const docs = []
-  if (app?.certificate_path || app?.license_path) {
-    docs.push({
-      title: 'Chứng chỉ hành nghề (CCHN)',
-      tag: 'Bắt buộc',
-      path: app.certificate_path || app.license_path,
-    })
-  }
-  if (Array.isArray(app?.id_document_paths)) {
-    app.id_document_paths.forEach((p, idx) => {
-      docs.push({
-        title: idx === 0 ? 'Căn cước công dân (Mặt trước)' : idx === 1 ? 'Căn cước công dân (Mặt sau)' : `CCCD Đính kèm #${idx + 1}`,
-        tag: 'Định danh',
-        path: p,
-      })
-    })
-  }
+  // DFOI-336: tệp bắt buộc luôn có dòng; thiếu thì path = null và hiện "Thiếu".
+  const ids = Array.isArray(app?.id_document_paths) ? app.id_document_paths : []
+  const docs = [
+    { title: 'Chứng chỉ hành nghề (CCHN)', tag: 'Bắt buộc', path: app?.certificate_path || app?.license_path || null },
+    { title: 'Căn cước công dân (Mặt trước)', tag: 'Định danh', path: ids[0] || null },
+    { title: 'Căn cước công dân (Mặt sau)', tag: 'Định danh', path: ids[1] || null },
+    { title: 'Ảnh chân dung', tag: 'Bắt buộc', path: app?.portrait_path || null },
+  ]
+  ids.slice(2).forEach((p, idx) => docs.push({ title: `CCCD Đính kèm #${idx + 3}`, tag: 'Định danh', path: p }))
   if (Array.isArray(app?.extra_certificate_paths)) {
-    app.extra_certificate_paths.forEach((p, idx) => {
-      docs.push({
-        title: `Chứng chỉ đào tạo / Bổ sung #${idx + 1}`,
-        tag: 'Bổ sung',
-        path: p,
-      })
-    })
+    app.extra_certificate_paths.forEach((p, idx) =>
+      docs.push({ title: `Chứng chỉ đào tạo / Bổ sung #${idx + 1}`, tag: 'Bổ sung', path: p })
+    )
   }
   return docs
+}
+
+export function countMissingDocs(app) {
+  return getAppDocuments(app).filter((d) => !d.path).length
+}
+
+export function getPrecheckMeta(status) {
+  switch (status) {
+    case 'PASSED':
+      return { label: 'Đạt kiểm tra', cls: 'positive', Icon: CheckCircle2 }
+    case 'NEEDS_REVIEW':
+      return { label: 'Cần xem tay', cls: 'warning', Icon: AlertCircle }
+    case 'FAILED':
+      return { label: 'Không đạt', cls: 'danger', Icon: XCircle }
+    default:
+      return { label: 'Đang kiểm tra', cls: '', Icon: Clock }
+  }
+}
+
+// Cùng luật với cổng duyệt của migration 118.
+export function canApprove(app, acknowledged) {
+  return app?.precheck_status === 'PASSED' || (app?.precheck_status === 'NEEDS_REVIEW' && Boolean(acknowledged))
 }

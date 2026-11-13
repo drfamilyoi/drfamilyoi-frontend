@@ -196,8 +196,15 @@ export const getPharmacistApplications = async (params = {}) => {
   return api.get('/admin/pharmacist-applications', { params })
 }
 
-export const reviewPharmacistApplication = (id, { approve, notes }) =>
-  api.post(`/admin/pharmacist-applications/${id}/review`, { approve: Boolean(approve), notes: notes || '' })
+export const reviewPharmacistApplication = (id, { approve, notes, acknowledged }) =>
+  api.post(`/admin/pharmacist-applications/${id}/review`, {
+    approve: Boolean(approve),
+    notes: notes || '',
+    acknowledged: Boolean(acknowledged),
+  })
+
+// DFOI-336: chạy lại kiểm tra tự động ngay; trả { precheck_status, precheck_detail }.
+export const recheckPharmacistApplication = (id) => api.post(`/admin/pharmacist-applications/${id}/precheck`)
 
 export const requestChangesPharmacistApplication = async (id, { notes }) => {
   try {
