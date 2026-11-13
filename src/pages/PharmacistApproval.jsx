@@ -164,7 +164,8 @@ export default function PharmacistApproval() {
 
   // Filtered list based on active tab and search query
   const visible = allApps.filter((a) => {
-    if (readyOnly && !(a.status === 'PENDING' && (canApprove(a, false) || a.precheck_status === 'NEEDS_REVIEW'))) return false
+    // The open application stays listed, so a recheck that turns it FAILED does not yank it away.
+    if (readyOnly && a.id !== selected?.id && !(a.status === 'PENDING' && (canApprove(a, false) || a.precheck_status === 'NEEDS_REVIEW'))) return false
     if (filter !== 'ALL' && a.status !== filter) return false
     if (!search) return true
     const q = search.toLowerCase().trim()
