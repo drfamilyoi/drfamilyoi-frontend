@@ -15,6 +15,7 @@ import {
   XCircle,
 } from 'lucide-react'
 import { vndText } from '../../services/api'
+import DocThumb from './DocThumb'
 import {
   fmtDate,
   fmtDateOnly,
@@ -240,35 +241,19 @@ export default function ApprovalDetail({
       <div className="pa-docs-section">
         <div className="pa-box-title" style={{ marginBottom: 8 }}>
           <FileCheck style={{ width: 15, height: 15 }} />
-          <span>Hồ sơ thẩm định & Tệp đính kèm ({selDocs.length})</span>
+          <span>Hồ sơ thẩm định & Tệp đính kèm ({selDocs.filter((d) => d.path).length})</span>
         </div>
 
-        {selDocs.length === 0 ? (
-          <div
-            style={{
-              padding: '16px',
-              background: 'var(--paper)',
-              borderRadius: 8,
-              fontSize: 12,
-              color: 'var(--muted)',
-              textAlign: 'center',
-            }}
-          >
-            Chưa có tệp đính kèm nào được tải lên cho hồ sơ này.
-          </div>
-        ) : (
           <div className="pa-doc-cards">
             {selDocs.map((doc, idx) => (
               <div
                 key={idx}
                 className="pa-doc-card-modern"
-                onClick={() => onOpenDoc(doc)}
-                title="Bấm để xem ảnh tài liệu"
+                onClick={() => doc.path && onOpenDoc(doc)}
+                title={doc.path ? 'Bấm để xem ảnh tài liệu' : 'Chưa tải lên'}
               >
                 <div className="pa-doc-card-info">
-                  <div className="pa-doc-card-icon">
-                    <FileCheck style={{ width: 16, height: 16 }} />
-                  </div>
+                  <DocThumb key={doc.path || doc.title} path={doc.path} />
                   <div className="pa-doc-card-text">
                     <span style={{ display: 'block', fontSize: 12, fontWeight: 500, color: 'var(--ink)' }}>
                       {doc.title}
@@ -276,6 +261,7 @@ export default function ApprovalDetail({
                     <span>{doc.tag}</span>
                   </div>
                 </div>
+                {doc.path && (
                 <button
                   type="button"
                   className="btn secondary"
@@ -294,10 +280,10 @@ export default function ApprovalDetail({
                 >
                   <Eye style={{ width: 12, height: 12 }} /> Xem
                 </button>
+                )}
               </div>
             ))}
           </div>
-        )}
       </div>
 
       {/* Action Bar */}
