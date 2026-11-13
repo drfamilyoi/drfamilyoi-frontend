@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { RefreshCcw } from 'lucide-react'
+import { Plus, RefreshCcw } from 'lucide-react'
 import { approvePayout, getPayout, getPayouts, retryPayout } from '../services/api'
 import { Drawer, ErrorStrip, Pager, Rows, Status } from '../components/finance/financeUi'
+import AdjustmentModal from '../components/finance/AdjustmentModal'
 import { dateTime, monthLabel, vnd } from '../components/finance/finance'
 
 const EARNING_KIND = {
@@ -25,6 +26,7 @@ export default function Payouts() {
   const [detail, setDetail] = useState(null)
   const [saving, setSaving] = useState(false)
   const [toast, setToast] = useState(null)
+  const [adjusting, setAdjusting] = useState(false)
 
   const [reload, setReload] = useState(0)
 
@@ -83,6 +85,9 @@ export default function Payouts() {
           <p>Lập bảng lương từ ngày 05 hằng tháng. Duyệt bảng lương để hệ thống chuyển khoản hoặc thử lại khi lỗi.</p>
         </div>
         <div className="header-actions">
+          <button type="button" className="btn secondary" onClick={() => setAdjusting(true)}>
+            <Plus className="icon-sm" aria-hidden="true" /> Điều chỉnh thu nhập
+          </button>
           <button type="button" className="btn secondary" onClick={load}>
             <RefreshCcw className="icon-sm" aria-hidden="true" /> Làm mới
           </button>
@@ -99,6 +104,17 @@ export default function Payouts() {
       )}
 
       <ErrorStrip error={error} onRetry={load} />
+
+      {adjusting && (
+        <AdjustmentModal
+          onClose={() => setAdjusting(false)}
+          onDone={(msg) => {
+            setAdjusting(false)
+            setToast(msg)
+            load()
+          }}
+        />
+      )}
 
       <section className="panel" style={{ borderRadius: 8, overflow: 'hidden' }}>
         <div className="toolbar" style={{ gap: 10, padding: '14px 16px' }}>

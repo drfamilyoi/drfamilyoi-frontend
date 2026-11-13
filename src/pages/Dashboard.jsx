@@ -25,6 +25,7 @@ import {
   getVnYearString,
 } from '../components/dashboard/timeFilterUtils'
 import NeedsAttentionTable from '../components/dashboard/PriorityTasks'
+import FinanceSummary from '../components/dashboard/FinanceSummary'
 
 function fmtNumber(n) {
   if (n === null || n === undefined) return '—'
@@ -562,6 +563,8 @@ export default function Dashboard({ navigate }) {
           detail={revenueDetail}
         />
       </section>
+
+      <FinanceSummary />
 
       {/* ── HÀNG 2: Biểu đồ đường (phiên & doanh thu) + Biểu đồ tròn (phương thức thanh toán) ── */}
       <section
