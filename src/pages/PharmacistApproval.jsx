@@ -21,6 +21,7 @@ import {
   getAppLicenceNumber,
   getAppName,
   getAppWorkplace,
+  canApprove,
 } from '../components/pharmacist/approvalUtils'
 
 export default function PharmacistApproval() {
@@ -36,6 +37,7 @@ export default function PharmacistApproval() {
   const [previewDoc, setPreviewDoc] = useState(null)
   const [ackMark, setAckMark] = useState(null) // { id, at }
   const [rechecking, setRechecking] = useState(null) // id đang kiểm
+  const [readyOnly, setReadyOnly] = useState(false)
   const [loadingDoc, setLoadingDoc] = useState(false)
 
   // Modal chi tiết hồ sơ khi chuyển từ Dashboard sang
@@ -162,6 +164,7 @@ export default function PharmacistApproval() {
 
   // Filtered list based on active tab and search query
   const visible = allApps.filter((a) => {
+    if (readyOnly && !(a.status === 'PENDING' && (canApprove(a, false) || a.precheck_status === 'NEEDS_REVIEW'))) return false
     if (filter !== 'ALL' && a.status !== filter) return false
     if (!search) return true
     const q = search.toLowerCase().trim()
@@ -310,6 +313,8 @@ export default function PharmacistApproval() {
           onSelect={setSelected}
           search={search}
           onSearchChange={setSearch}
+          readyOnly={readyOnly}
+          onReadyOnlyChange={setReadyOnly}
         />
 
         <ApprovalDetail
