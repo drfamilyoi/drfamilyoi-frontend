@@ -34,8 +34,8 @@ export default function PharmacistApproval() {
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState(() => location.state?.openItem || null)
   const [previewDoc, setPreviewDoc] = useState(null)
-  const [acknowledged, setAcknowledged] = useState(false)
-  const [rechecking, setRechecking] = useState(false)
+  const [ackMark, setAckMark] = useState(null) // { id, at }
+  const [rechecking, setRechecking] = useState(null) // id đang kiểm
   const [loadingDoc, setLoadingDoc] = useState(false)
 
   // Modal chi tiết hồ sơ khi chuyển từ Dashboard sang
@@ -181,24 +181,28 @@ export default function PharmacistApproval() {
     }
   }, [filter, visible.length])
 
+  const acknowledged = !!selected && ackMark?.id === selected.id && ackMark?.at === selected.precheck_at
+  const onAcknowledge = (v) => setAckMark(v ? { id: selected.id, at: selected.precheck_at } : null)
+
   const handleRecheck = async () => {
     if (!selected) return
-    setRechecking(true)
+    const id = selected.id
+    setRechecking(id)
     try {
-      const r = await recheckPharmacistApplication(selected.id)
+      const r = await recheckPharmacistApplication(id)
       const patch = {
         precheck_status: r?.precheck_status,
         precheck_detail: r?.precheck_detail,
-        precheck_at: new Date().toISOString(),
+        precheck_at: r?.precheck_at || new Date().toISOString(),
         precheck_acknowledged_by: null,
       }
-      setAcknowledged(false)
-      setAllApps((prev) => prev.map((a) => (a.id === selected.id ? { ...a, ...patch } : a)))
-      setSelected((prev) => (prev ? { ...prev, ...patch } : prev))
+      setAllApps((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)))
+      setSelected((prev) => (prev?.id === id ? { ...prev, ...patch } : prev))
     } catch (err) {
+      if (err.code === 'ECONNABORTED') fetchApps()
       alert(`Không chạy lại được: ${err.response?.data?.error || err.message}`)
     } finally {
-      setRechecking(false)
+      setRechecking(null)
     }
   }
 
@@ -258,7 +262,13 @@ export default function PharmacistApproval() {
       setReviewModal({ open: false, action: 'approve', approve: true, notes: '', submitting: false })
       fetchApps()
     } catch (err) {
-      alert(`Thao tác không thành công: ${err.response?.data?.error || err.message}`)
+      const msg = err.response?.data?.error || err.message || ''
+      if (msg.includes('precheck not passed')) {
+        alert('Hồ sơ chưa qua kiểm tra trước — tải lại để xem kết quả mới nhất.')
+        fetchApps()
+      } else {
+        alert(`Thao tác không thành công: ${msg}`)
+      }
       setReviewModal((m) => ({ ...m, submitting: false }))
     }
   }
@@ -297,10 +307,7 @@ export default function PharmacistApproval() {
           loading={loading}
           hasLoadedApps={allApps.length > 0}
           selectedId={selected?.id}
-          onSelect={(app) => {
-            setSelected(app)
-            setAcknowledged(false)
-          }}
+          onSelect={setSelected}
           search={search}
           onSearchChange={setSearch}
         />
@@ -310,8 +317,8 @@ export default function PharmacistApproval() {
           filter={filter}
           onOpenDoc={handleOpenDoc}
           acknowledged={acknowledged}
-          onAcknowledge={setAcknowledged}
-          rechecking={rechecking}
+          onAcknowledge={onAcknowledge}
+          rechecking={rechecking === selected?.id}
           onRecheck={handleRecheck}
           onOpenReviewModal={({ action = 'approve', approve = true, notes = '', acknowledged: ack = false }) =>
             setReviewModal({ open: true, action, approve, notes, acknowledged: ack, submitting: false })

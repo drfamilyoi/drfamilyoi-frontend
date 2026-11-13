@@ -204,7 +204,7 @@ export const reviewPharmacistApplication = (id, { approve, notes, acknowledged }
   })
 
 // DFOI-336: chạy lại kiểm tra tự động ngay; trả { precheck_status, precheck_detail }.
-export const recheckPharmacistApplication = (id) => api.post(`/admin/pharmacist-applications/${id}/precheck`)
+export const recheckPharmacistApplication = (id) => api.post(`/admin/pharmacist-applications/${id}/precheck`, null, { timeout: 90000 })
 
 export const requestChangesPharmacistApplication = async (id, { notes }) => {
   try {

@@ -3,11 +3,12 @@ import { fmtDate, getPrecheckMeta } from './approvalUtils'
 
 const ICON = { PASSED: CheckCircle2, NEEDS_REVIEW: AlertCircle, FAILED: XCircle }
 const COLOR = { PASSED: '#39713b', NEEDS_REVIEW: '#b45309', FAILED: 'var(--red)' }
-const CELL = { padding: '6px 4px' }
+const CELL = { padding: '6px 4px', wordBreak: 'break-word' }
 
 // DFOI-336: kết quả kiểm tra tự động — từng mục, giá trị đối chiếu ↔ giá trị đọc được.
 export default function PrecheckPanel({ app, rechecking, onRecheck, acknowledged, onAcknowledge }) {
-  const meta = getPrecheckMeta(app.precheck_status)
+  const skipped = app.status !== 'PENDING' && !['PASSED', 'NEEDS_REVIEW', 'FAILED'].includes(app.precheck_status)
+  const meta = skipped ? { ...getPrecheckMeta(app.precheck_status), label: 'Chưa kiểm tra' } : getPrecheckMeta(app.precheck_status)
   const MetaIcon = meta.Icon
   const checks = app.precheck_detail?.checks || []
   const done = ['PASSED', 'NEEDS_REVIEW', 'FAILED'].includes(app.precheck_status)
@@ -35,7 +36,9 @@ export default function PrecheckPanel({ app, rechecking, onRecheck, acknowledged
 
       {!done ? (
         <p style={{ fontSize: 12, color: 'var(--muted)', margin: 0 }}>
-          Hệ thống đang kiểm tra hồ sơ này (thường dưới 1 phút). Bấm “Chạy lại” để kiểm ngay.
+          {skipped
+            ? 'Hồ sơ này không qua kiểm tra tự động.'
+            : 'Hệ thống đang kiểm tra hồ sơ này (thường dưới 1 phút). Bấm “Chạy lại” để kiểm ngay.'}
         </p>
       ) : (
         <table style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse' }}>
