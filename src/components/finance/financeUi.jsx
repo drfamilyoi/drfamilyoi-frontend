@@ -9,6 +9,10 @@ const STATUS = {
   PENDING: ['Đang chờ', 'warning'],
   FAILED: ['Thất bại', 'danger'],
   CANCELLED: ['Đã huỷ', 'neutral'],
+  // thanh toán tư vấn (082)
+  SETTLED: ['Đã chốt', 'positive'],
+  REFUND_PENDING: ['Chờ hoàn', 'warning'],
+  REFUNDED: ['Đã hoàn', 'neutral'],
 }
 const PAYOUT_STATUS = {
   PENDING_APPROVAL: ['Chờ duyệt', 'warning'],

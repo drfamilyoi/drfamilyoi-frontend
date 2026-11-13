@@ -1,8 +1,16 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ChevronRight, CreditCard, RefreshCcw, Search, WalletCards } from 'lucide-react'
-import { getPatients, getPayments, getPayouts, getPharmacists } from '../services/api'
-import { EmptyRow, ErrorStrip, LoadingRow, Pager, Person, StatusDot } from '../components/finance/financeUi'
+import { ChevronRight, CreditCard, FileText, RefreshCcw, Search, Stethoscope, WalletCards } from 'lucide-react'
+import {
+  getConsultationPayments,
+  getInvoices,
+  getPatients,
+  getPayments,
+  getPayouts,
+  getPharmacists,
+  retryRefund,
+} from '../services/api'
+import { Drawer, EmptyRow, ErrorStrip, LoadingRow, Pager, Person, Rows, StatusDot } from '../components/finance/financeUi'
 import PaymentStats from '../components/finance/PaymentStats'
 import PaymentDetailModal from '../components/finance/PaymentDetailModal'
 import { dateTime, GATEWAYS, monthLabel, PACKAGES, vnd } from '../components/finance/finance'
@@ -10,6 +18,8 @@ import { dateTime, GATEWAYS, monthLabel, PACKAGES, vnd } from '../components/fin
 const PAGE_SIZE = 20
 const TABS = [
   ['subscriptions', 'Thanh toán gói'],
+  ['consultations', 'Tư vấn'],
+  ['invoices', 'Hoá đơn'],
   ['payouts', 'Chi trả dược sĩ'],
 ]
 const PAYMENT_STATUSES = ['PAID', 'PENDING', 'FAILED', 'CANCELLED']
@@ -57,7 +67,10 @@ export default function Payments() {
         </div>
       </header>
 
-      {tab === 'subscriptions' ? <SubscriptionPayments reload={reload} /> : <RecordedPayouts reload={reload} />}
+      {tab === 'subscriptions' && <SubscriptionPayments reload={reload} />}
+      {tab === 'consultations' && <ConsultationPayments reload={reload} />}
+      {tab === 'invoices' && <Invoices reload={reload} />}
+      {tab === 'payouts' && <RecordedPayouts reload={reload} />}
     </>
   )
 }
@@ -410,6 +423,273 @@ function RecordedPayouts({ reload }) {
           />
         )}
       </section>
+    </>
+  )
+}
+
+const CONSULT_STATUS = {
+  PAID: 'Đang giữ',
+  SETTLED: 'Đã chốt',
+  REFUND_PENDING: 'Chờ hoàn',
+  REFUNDED: 'Đã hoàn',
+  PENDING: 'Đang chờ',
+  FAILED: 'Thất bại',
+  CANCELLED: 'Đã huỷ',
+}
+const CHANNEL = { CHAT: 'Chat', VOICE: 'Gọi thoại', VIDEO: 'Gọi video' }
+
+function Toast({ text, onClose }) {
+  if (!text) return null
+  return (
+    <div className="pa-toast" role="status" style={{ marginBottom: 16 }}>
+      <span>✓ {text}</span>
+      <button type="button" onClick={onClose} style={{ background: 'transparent', border: 0, color: 'inherit' }}>
+        ✕
+      </button>
+    </div>
+  )
+}
+
+/**
+ * Thanh toán tư vấn trả trước (082, DFOI-328 mục 2–3). PAID = tiền đang giữ tới khi phiên chốt.
+ * "Chỉ hoàn tiền lỗi" = hoàn tiền tự động đã thử hết lượt (`refund_escalated_at`); Admin thử lại ở drawer.
+ */
+function ConsultationPayments({ reload }) {
+  const [status, setStatus] = useState('')
+  const [escalated, setEscalated] = useState(false)
+  const [page, setPage] = useState(0)
+  const [retry, setRetry] = useState(0)
+  const [selected, setSelected] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [actionError, setActionError] = useState(null)
+  const [toast, setToast] = useState(null)
+  const { data, error, loading } = usePage(
+    getConsultationPayments,
+    { status, escalated: escalated || '', page, size: PAGE_SIZE },
+    `${reload}.${retry}`
+  )
+  const rows = data?.content || []
+
+  const open = (p) => {
+    setSelected(p)
+    setActionError(null)
+  }
+
+  const retryOne = async () => {
+    setBusy(true)
+    setActionError(null)
+    try {
+      await retryRefund(selected.id)
+      setToast(`Đã gửi lại lệnh hoàn tiền #${selected.reference}.`)
+      setSelected(null)
+      setRetry((n) => n + 1)
+    } catch (e) {
+      setActionError(e.message || 'Thử lại hoàn tiền không thành công.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <Toast text={toast} onClose={() => setToast(null)} />
+      <ErrorStrip error={error} onRetry={() => setRetry((n) => n + 1)} />
+
+      <section className="panel" style={{ borderRadius: 8, overflow: 'hidden' }}>
+        <div className="toolbar" style={{ flexWrap: 'wrap', alignItems: 'center', gap: 10, padding: '14px 16px' }}>
+          <select
+            value={status}
+            onChange={(e) => {
+              setStatus(e.target.value)
+              setPage(0)
+            }}
+            style={{ borderRadius: 6 }}
+            aria-label="Lọc theo trạng thái"
+          >
+            <option value="">Tất cả trạng thái</option>
+            {Object.entries(CONSULT_STATUS).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
+            <input
+              type="checkbox"
+              checked={escalated}
+              onChange={(e) => {
+                setEscalated(e.target.checked)
+                setPage(0)
+              }}
+            />
+            Chỉ hoàn tiền lỗi (cần xử lý tay)
+          </label>
+        </div>
+
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style={{ width: '22%' }}>BỆNH NHÂN</th>
+                <th style={{ width: '22%' }}>DƯỢC SĨ</th>
+                <th>MÃ GIAO DỊCH</th>
+                <th style={{ textAlign: 'right' }}>SỐ TIỀN</th>
+                <th>THỜI GIAN</th>
+                <th>TRẠNG THÁI</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <LoadingRow colSpan={6} text="Đang tải thanh toán tư vấn…" />
+              ) : rows.length === 0 ? (
+                <EmptyRow
+                  colSpan={6}
+                  icon={Stethoscope}
+                  title={error ? 'Không tải được thanh toán' : 'Không có thanh toán tư vấn phù hợp'}
+                  text={escalated && !error ? 'Không có khoản hoàn tiền nào chờ xử lý tay.' : null}
+                />
+              ) : (
+                rows.map((p) => (
+                  <tr key={p.id} onClick={() => open(p)} style={{ cursor: 'pointer' }}>
+                    <td>
+                      <Person name={p.patient?.full_name} sub={p.patient?.email} />
+                    </td>
+                    <td>
+                      <Person name={p.pharmacist?.full_name} sub={p.pharmacist?.email} prefix="DS. " />
+                    </td>
+                    <td className="ut-cell-text" style={{ whiteSpace: 'nowrap' }}>
+                      #{p.reference}
+                    </td>
+                    <td className="ut-cell-text" style={{ textAlign: 'right', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                      {vnd(p.amount)}
+                    </td>
+                    <td className="ut-cell-muted">{dateTime(p.created_at)}</td>
+                    <td>
+                      {p.status === 'PAID' ? <span className="ut-state warn">Đang giữ</span> : <StatusDot value={p.status} />}
+                      {p.refund_escalated_at && <small className="block red-text">Hoàn tiền lỗi</small>}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+        {data && (
+          <Pager page={data.page} totalPages={data.totalPages} total={data.total} onPage={setPage} unit="giao dịch" disabled={loading} />
+        )}
+      </section>
+
+      {selected && (
+        <Drawer
+          kicker="THANH TOÁN TƯ VẤN"
+          title={`#${selected.reference}`}
+          onClose={() => !busy && setSelected(null)}
+          actions={
+            selected.refund_escalated_at && selected.status === 'REFUND_PENDING' ? (
+              <button type="button" className="btn" disabled={busy} onClick={retryOne}>
+                {busy ? 'Đang gửi…' : 'Thử lại hoàn tiền'}
+              </button>
+            ) : null
+          }
+        >
+          {actionError && <div className="error-strip">⚠ {actionError}</div>}
+          <Rows
+            rows={[
+              ['Bệnh nhân', selected.patient?.full_name],
+              ['Dược sĩ', selected.pharmacist?.full_name ? `DS. ${selected.pharmacist.full_name}` : null],
+              ['Số tiền', vnd(selected.amount)],
+              ['Cổng', GATEWAYS[selected.gateway] || selected.gateway],
+              ['Mã cổng', selected.gateway_txn_id],
+              ['Trạng thái', CONSULT_STATUS[selected.status] || selected.status],
+              ['Tạo lúc', dateTime(selected.created_at)],
+              selected.paid_at ? ['Thanh toán lúc', dateTime(selected.paid_at)] : null,
+              selected.settled_at ? ['Chốt lúc', dateTime(selected.settled_at)] : null,
+              selected.session_id ? ['Phiên', selected.session_id] : null,
+              selected.booking_id ? ['Lịch hẹn', selected.booking_id] : null,
+              selected.refund_reason ? ['Lý do hoàn', selected.refund_reason] : null,
+              selected.refund_attempts ? ['Số lần thử hoàn', `${selected.refund_attempts} lần`] : null,
+              selected.refund_failure ? ['Lỗi hoàn', <span key="f" className="red-text">{selected.refund_failure}</span>] : null,
+              selected.refund_escalated_at ? ['Chuyển xử lý tay lúc', dateTime(selected.refund_escalated_at)] : null,
+              selected.refunded_at ? ['Đã hoàn lúc', dateTime(selected.refunded_at)] : null,
+              selected.refund_gateway_ref ? ['Mã hoàn của cổng', selected.refund_gateway_ref] : null,
+            ]}
+          />
+        </Drawer>
+      )}
+    </>
+  )
+}
+
+/** Hoá đơn tư vấn (082, bất biến): mỗi thanh toán đã chốt một hoá đơn HD000001…, `details` chụp lúc chốt. */
+function Invoices({ reload }) {
+  const [page, setPage] = useState(0)
+  const [retry, setRetry] = useState(0)
+  const [selected, setSelected] = useState(null)
+  const { data, error, loading } = usePage(getInvoices, { page, size: PAGE_SIZE }, `${reload}.${retry}`)
+  const rows = data?.content || []
+  const d = selected?.details || {}
+
+  return (
+    <>
+      <ErrorStrip error={error} onRetry={() => setRetry((n) => n + 1)} />
+      <section className="panel" style={{ borderRadius: 8, overflow: 'hidden' }}>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>SỐ HOÁ ĐƠN</th>
+                <th>BỆNH NHÂN</th>
+                <th>DƯỢC SĨ</th>
+                <th style={{ textAlign: 'right' }}>SỐ TIỀN</th>
+                <th>NGÀY XUẤT</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <LoadingRow colSpan={5} text="Đang tải hoá đơn…" />
+              ) : rows.length === 0 ? (
+                <EmptyRow colSpan={5} icon={FileText} title={error ? 'Không tải được hoá đơn' : 'Chưa có hoá đơn nào'} />
+              ) : (
+                rows.map((i) => (
+                  <tr key={i.id} onClick={() => setSelected(i)} style={{ cursor: 'pointer' }}>
+                    <td className="ut-cell-text">{i.reference}</td>
+                    <td className="ut-cell-text">{i.details?.patientName || '—'}</td>
+                    <td className="ut-cell-text">{i.details?.pharmacistName ? `DS. ${i.details.pharmacistName}` : '—'}</td>
+                    <td className="ut-cell-text" style={{ textAlign: 'right', fontWeight: 600 }}>
+                      {vnd(i.details?.amountPaidVnd ?? i.details?.feeVnd)}
+                    </td>
+                    <td className="ut-cell-muted">{dateTime(i.issued_at)}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+        {data && (
+          <Pager page={data.page} totalPages={data.totalPages} total={data.total} onPage={setPage} unit="hoá đơn" disabled={loading} />
+        )}
+      </section>
+
+      {selected && (
+        <Drawer kicker="HOÁ ĐƠN TƯ VẤN" title={selected.reference} onClose={() => setSelected(null)}>
+          <Rows
+            rows={[
+              ['Bệnh nhân', d.patientName],
+              ['Dược sĩ', d.pharmacistName ? `DS. ${d.pharmacistName}` : null],
+              ['Chủ đề', d.topic],
+              ['Bắt đầu', dateTime(d.startedAt)],
+              ['Kết thúc', dateTime(d.endedAt)],
+              ['Hình thức', (d.channels || []).map((c) => CHANNEL[c] || c).join(', ') || null],
+              ['Phí tư vấn', vnd(d.feeVnd)],
+              ['Đã thanh toán', vnd(d.amountPaidVnd)],
+              ['Cổng', GATEWAYS[d.gateway] || d.gateway],
+              ['Mã cổng', d.gatewayRef],
+              ['Thanh toán lúc', dateTime(d.paidAt)],
+              ['Xuất lúc', dateTime(selected.issued_at)],
+            ]}
+          />
+        </Drawer>
+      )}
     </>
   )
 }

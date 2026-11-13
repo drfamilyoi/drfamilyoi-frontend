@@ -1,6 +1,6 @@
 /** Labels and formatters shared by the finance pages (DFOI-16, DFOI-17). */
 
-export const PACKAGES = { FAMILY: 'Gia đình', GOLD: 'Gold Health' }
+export const PACKAGES = { FAMILY: 'Gia đình là số 1', GOLD: 'Sức khỏe là Vàng' }
 export const GATEWAYS = { VNPAY: 'VNPay', MOMO: 'MoMo', PAYOS: 'PayOS (VietQR)' }
 
 export const vnd = (n) => (n == null ? '—' : `${Number(n).toLocaleString('vi-VN')}₫`)

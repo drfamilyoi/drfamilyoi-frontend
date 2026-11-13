@@ -289,6 +289,26 @@ export const approvePayout = (id) => api.post(`/admin/payouts/${id}/approve`)
 
 export const retryPayout = (id) => api.post(`/admin/payouts/${id}/retry`)
 
+// DFOI-328: tư vấn trả trước (082), hoá đơn, phí nền tảng, điều chỉnh thu nhập, tổng kết tháng.
+export const getConsultationPayments = (params = {}) =>
+  api.get('/admin/payments', { params: clean({ ...params, purpose: 'CONSULTATION' }) })
+
+export const retryRefund = (id) => api.post(`/admin/payments/${id}/refund-retry`)
+
+export const getInvoices = (params = {}) => api.get('/admin/invoices', { params: clean(params) })
+
+export const getConsultationPricing = () => api.get('/admin/consultation-pricing')
+
+export const updateConsultationPricing = (body) => api.put('/admin/consultation-pricing', body)
+
+export const setPharmacistYearsExperience = (id, years) =>
+  api.put(`/admin/pharmacists/${id}/years-experience`, { years })
+
+export const addEarningAdjustment = (body) => api.post('/admin/earnings/adjustments', body)
+
+/** `month` = YYYY-MM. */
+export const getFinanceSummary = (month) => api.get('/admin/finance/summary', { params: { month } })
+
 // ──────────────────────────────────────────
 // Quản lý Khiếu nại & Hỗ trợ (Report Management / Tickets)
 // ──────────────────────────────────────────
@@ -311,6 +331,8 @@ export const updateAdminReport = (id, data = {}) => {
     adminNotes: data.adminNotes ?? data.admin_notes ?? '',
     admin_notes: data.adminNotes ?? data.admin_notes ?? '',
   }
+  // DFOI-308 AC7: giải quyết + hoàn tiền phiên trong một giao dịch (chỉ khi RESOLVED).
+  if (data.refund) payload.refund = true
   return api.patch(`/admin/reports/${id}`, payload)
 }
 

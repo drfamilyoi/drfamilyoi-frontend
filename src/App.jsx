@@ -16,6 +16,7 @@ import {
   LayoutDashboard,
   Lightbulb,
   MessageSquareWarning,
+  Percent,
   ShieldCheck,
   Stethoscope,
   UsersRound,
@@ -37,6 +38,7 @@ import UserManagement from './pages/UserManagement'
 import DailyHealthTips from './pages/DailyHealthTips'
 import Payments from './pages/Payments'
 import Payouts from './pages/Payouts'
+import ConsultationPricing from './pages/ConsultationPricing'
 import ReportManagement from './pages/ReportManagement'
 import DrugManagement from './pages/DrugManagement'
 import BroadcastNotification from './pages/BroadcastNotification'
@@ -54,6 +56,7 @@ const navGroups = [
   ['TÀI CHÍNH', [
     ['/payments', 'Thanh toán', CreditCard],
     ['/payouts', 'Chi trả dược sĩ', WalletCards],
+    ['/pricing', 'Phí & hoa hồng', Percent],
   ]],
   ['AI & DỮ LIỆU', [
     ['/ai/rag', 'Kho tri thức AI', Database],
@@ -118,6 +121,7 @@ function Shell({ user, onLogout }) {
             />
             <Route path="/payments" element={<Payments />} />
             <Route path="/payouts" element={<Payouts />} />
+            <Route path="/pricing" element={<ConsultationPricing />} />
             <Route
               path="/ai/rag"
               element={
