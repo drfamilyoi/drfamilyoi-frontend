@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom'
 import {
   activatePharmacist,
   getPharmacistApplications,
+  recheckPharmacistApplication,
   reviewPharmacistApplication,
   requestChangesPharmacistApplication,
   suspendPharmacist,
@@ -33,6 +34,8 @@ export default function PharmacistApproval() {
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState(() => location.state?.openItem || null)
   const [previewDoc, setPreviewDoc] = useState(null)
+  const [acknowledged, setAcknowledged] = useState(false)
+  const [rechecking, setRechecking] = useState(false)
   const [loadingDoc, setLoadingDoc] = useState(false)
 
   // Modal chi tiết hồ sơ khi chuyển từ Dashboard sang
@@ -178,6 +181,27 @@ export default function PharmacistApproval() {
     }
   }, [filter, visible.length])
 
+  const handleRecheck = async () => {
+    if (!selected) return
+    setRechecking(true)
+    try {
+      const r = await recheckPharmacistApplication(selected.id)
+      const patch = {
+        precheck_status: r?.precheck_status,
+        precheck_detail: r?.precheck_detail,
+        precheck_at: new Date().toISOString(),
+        precheck_acknowledged_by: null,
+      }
+      setAcknowledged(false)
+      setAllApps((prev) => prev.map((a) => (a.id === selected.id ? { ...a, ...patch } : a)))
+      setSelected((prev) => (prev ? { ...prev, ...patch } : prev))
+    } catch (err) {
+      alert(`Không chạy lại được: ${err.response?.data?.error || err.message}`)
+    } finally {
+      setRechecking(false)
+    }
+  }
+
   // Handle Review action submit
   const handleReviewSubmit = async (e) => {
     e.preventDefault()
@@ -199,6 +223,7 @@ export default function PharmacistApproval() {
         await reviewPharmacistApplication(selected.id, {
           approve: isApprove,
           notes: reviewModal.notes,
+          acknowledged: reviewModal.acknowledged,
         })
         newStatus = isApprove ? 'APPROVED' : 'REJECTED'
         setToast(
@@ -233,7 +258,7 @@ export default function PharmacistApproval() {
       setReviewModal({ open: false, action: 'approve', approve: true, notes: '', submitting: false })
       fetchApps()
     } catch (err) {
-      alert(`Thao tác không thành công: ${err.message}`)
+      alert(`Thao tác không thành công: ${err.response?.data?.error || err.message}`)
       setReviewModal((m) => ({ ...m, submitting: false }))
     }
   }
@@ -272,7 +297,10 @@ export default function PharmacistApproval() {
           loading={loading}
           hasLoadedApps={allApps.length > 0}
           selectedId={selected?.id}
-          onSelect={setSelected}
+          onSelect={(app) => {
+            setSelected(app)
+            setAcknowledged(false)
+          }}
           search={search}
           onSearchChange={setSearch}
         />
@@ -281,8 +309,12 @@ export default function PharmacistApproval() {
           selected={selected}
           filter={filter}
           onOpenDoc={handleOpenDoc}
-          onOpenReviewModal={({ action = 'approve', approve = true, notes = '' }) =>
-            setReviewModal({ open: true, action, approve, notes, submitting: false })
+          acknowledged={acknowledged}
+          onAcknowledge={setAcknowledged}
+          rechecking={rechecking}
+          onRecheck={handleRecheck}
+          onOpenReviewModal={({ action = 'approve', approve = true, notes = '', acknowledged: ack = false }) =>
+            setReviewModal({ open: true, action, approve, notes, acknowledged: ack, submitting: false })
           }
         />
       </div>
