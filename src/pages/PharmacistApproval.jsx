@@ -202,7 +202,7 @@ export default function PharmacistApproval() {
       if (err.code === 'ECONNABORTED') fetchApps()
       alert(`Không chạy lại được: ${err.response?.data?.error || err.message}`)
     } finally {
-      setRechecking(null)
+      setRechecking((cur) => (cur === id ? null : cur))
     }
   }
 

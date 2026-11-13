@@ -432,9 +432,11 @@ export default function ApprovalDetail({
                 type="button"
                 className="btn"
                 style={{ background: '#39713b', borderColor: '#39713b', color: '#fff' }}
-                disabled={!canApprove(selected, acknowledged)}
+                disabled={rechecking || !canApprove(selected, acknowledged)}
                 title={
-                  canApprove(selected, acknowledged)
+                  rechecking
+                    ? 'Đang kiểm tra lại…'
+                    : canApprove(selected, acknowledged)
                     ? undefined
                     : selected.precheck_status === 'NEEDS_REVIEW'
                       ? 'Tích ô đã tự đối chiếu ở phần Kiểm tra tự động trước khi duyệt'
