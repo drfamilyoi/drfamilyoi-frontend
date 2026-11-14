@@ -13,6 +13,8 @@ import {
   getCategoryLabel,
   resolveAdminName,
   formatAdminLabel,
+  isClinicalReportScope,
+  resolveClinicalReviewerName,
 } from './reportConstants'
 
 export function translateRole(role = '') {
@@ -287,12 +289,8 @@ export function formatAssigneeLabel(report, adminMap = {}) {
     return formatAdminLabel(assignee)
   }
   if (report?.assigned_to_name) {
-    const name = report.assigned_to_name
-    const username = report.assigned_to_username || (report.assigned_to_email ? report.assigned_to_email.split('@')[0] : '')
-    if (name && username && name.toLowerCase() !== username.toLowerCase()) {
-      return `${name} (@${username})`
-    }
-    return name
+    const name = String(report.assigned_to_name).trim()
+    return /^qtv(\.|\s|$)/i.test(name) ? name : `QTV. ${name}`
   }
   if (report?.assigned_to) {
     return resolveAdminName(report.assigned_to, adminMap)
@@ -323,6 +321,8 @@ export default function ReportTable({
   claimingId = null,
   adminList = [],
   adminMap = {},
+  userMap = {},
+  routingRules = null,
 }) {
   const [searchInput, setSearchInput] = useState(filters.search || '')
 
@@ -467,9 +467,16 @@ export default function ReportTable({
                 const target = getRelatedTarget(report)
                 const isResolved = report.status === 'RESOLVED'
                 const statusCfg = STATUSES[report.status] || { label: report.status || 'Chưa rõ', tone: '' }
-                const reason = report.reason || report.content || report.description || ''
-                const assigneeName = formatAssigneeLabel(report, adminMap)
-                const canClaim = !report.assigned_to && !isResolved
+                const isClinicalScope = isClinicalReportScope(report, routingRules)
+                const clinicalReviewerName = isClinicalScope
+                  ? resolveClinicalReviewerName(report, { ...adminMap, ...userMap })
+                  : ''
+                const assigneeName = isClinicalScope
+                  ? clinicalReviewerName || 'Chưa phân công'
+                  : formatAssigneeLabel(report, adminMap)
+                const isUnassigned =
+                  !assigneeName || assigneeName === 'Chưa giao' || assigneeName === 'Chưa phân công'
+                const canClaim = !isClinicalScope && !report.assigned_to && !isResolved
                 const isClaiming = claimingId === (report.id || report._id)
                 const catLabel = getCategoryLabel(report)
 
@@ -504,11 +511,8 @@ export default function ReportTable({
                     </td>
 
                     {/* 3. Danh mục */}
-                    <td>
-                      <div className="ut-person-text">
-                        <strong title={catLabel}>{catLabel}</strong>
-                        <span title={reason || ''}>{reason || 'Không có mô tả'}</span>
-                      </div>
+                    <td className="ut-cell-text" title={catLabel}>
+                      {catLabel}
                     </td>
 
                     {/* 4. Ưu tiên */}
@@ -518,10 +522,10 @@ export default function ReportTable({
 
                     {/* 5. Người phụ trách */}
                     <td className="ut-cell-text">
-                      {assigneeName && assigneeName !== 'Chưa giao' ? (
-                        <strong title={assigneeName}>{assigneeName}</strong>
+                      {!isUnassigned ? (
+                        <span title={assigneeName}>{assigneeName}</span>
                       ) : (
-                        <span className="ut-cell-muted">Chưa giao</span>
+                        <span className="ut-cell-muted">{assigneeName || 'Chưa giao'}</span>
                       )}
                     </td>
 

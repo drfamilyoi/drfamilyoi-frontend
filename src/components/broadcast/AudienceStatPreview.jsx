@@ -1,16 +1,20 @@
-import { AlertCircle, RefreshCw } from 'lucide-react'
+import { AlertCircle, Info, RefreshCw } from 'lucide-react'
+
+const TOKEN_TOOLTIP =
+  'Số lượng người dùng có thiết bị đăng ký nhận thông báo đẩy. Người dùng chưa đăng ký thiết bị vẫn nhận được thông báo trong hộp thông báo trên ứng dụng.'
 
 /**
  * AudienceStatPreview
- * Hiển thị số liệu ước tính người nhận từ API /admin/broadcasts/preview:
- * - Đủ điều kiện (total_targets)
- * - Sẽ nhận thông báo (with_token)
- * - Sẽ bị bỏ qua (without_token)
+ * Hiển thị số liệu dự kiến từ API /admin/broadcasts/preview:
+ * - Tổng mục tiêu (total_targets)
+ * - Thiết bị đăng ký thông báo (with_token) kèm tooltip (i)
+ * - Chưa có token (without_token)
  */
 export default function AudienceStatPreview({
   previewData,
   loading = false,
   error = null,
+  isScheduled = false,
   onRetry,
 }) {
   const hasAudience = Boolean(previewData) || loading || Boolean(error)
@@ -24,11 +28,11 @@ export default function AudienceStatPreview({
     <div className="panel dash-panel recipient-stat-panel">
       <div className="panel-header-simple">
         <div>
-          <h2 className="section-title">Ước tính người nhận</h2>
+          <h2 className="section-title">Số liệu dự kiến người nhận</h2>
           <p className="section-sub">
             {hasAudience
-              ? 'Số lượng tài khoản và thiết bị đủ điều kiện nhận thông báo đẩy'
-              : 'Chọn đối tượng nhận bên dưới để xem số lượng thiết bị thực tế'}
+              ? 'Thống kê tài khoản và thiết bị tại thời điểm hiện tại'
+              : 'Chọn đối tượng nhận bên dưới để xem số liệu dự kiến'}
           </p>
         </div>
         {loading && (
@@ -58,35 +62,45 @@ export default function AudienceStatPreview({
         <>
           <div className="recipient-stats-grid">
             <div className="recipient-card">
-              <span className="stat-label">Đủ điều kiện</span>
+              <span className="stat-label">Tổng mục tiêu</span>
               <strong className="stat-val">{hasAudience ? total.toLocaleString('vi-VN') : '—'}</strong>
-              <small className="stat-desc">Tài khoản thuộc nhóm</small>
+              <small className="stat-desc">Tài khoản thuộc đối tượng</small>
             </div>
 
             <div className="recipient-card highlight-success">
-              <span className="stat-label">Sẽ nhận thông báo</span>
+              <span
+                className="stat-label"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                title={TOKEN_TOOLTIP}
+              >
+                <span>Thiết bị đăng ký thông báo</span>
+                <Info
+                  aria-label={TOKEN_TOOLTIP}
+                  style={{ width: 13, height: 13, color: 'var(--forest)', cursor: 'help', flexShrink: 0 }}
+                />
+              </span>
               <strong className="stat-val text-forest">
                 {hasAudience ? withToken.toLocaleString('vi-VN') : '—'}
               </strong>
               <small className="stat-desc">
-                {hasAudience ? `${percentReceive}% có thiết bị đăng ký` : 'Có token thiết bị'}
+                {hasAudience ? `${percentReceive}% đã bật thông báo` : 'Đã bật thông báo'}
               </small>
             </div>
 
             <div
               className="recipient-card"
-              title="Chưa đăng nhập hoặc chưa cấp quyền nhận thông báo trên thiết bị nào"
+              title="Người dùng chưa đăng ký thiết bị vẫn nhận được thông báo trong Hộp thông báo trên ứng dụng"
             >
-              <span className="stat-label">Sẽ bị bỏ qua</span>
+              <span className="stat-label">Chưa đăng ký thiết bị</span>
               <strong className="stat-val text-muted">
                 {hasAudience ? withoutToken.toLocaleString('vi-VN') : '—'}
               </strong>
-              <small className="stat-desc">Chưa đăng ký thiết bị</small>
+              <small className="stat-desc">Nhận qua Hộp thông báo</small>
             </div>
           </div>
 
           {hasAudience && (
-            <div className="delivery-rate-bar" aria-label={`Độ phủ thông báo: ${percentReceive}%`}>
+            <div className="delivery-rate-bar" aria-label={`Tỷ lệ thiết bị đăng ký thông báo: ${percentReceive}%`}>
               <div className="bar-track">
                 <div
                   className="bar-fill-received"
@@ -95,16 +109,35 @@ export default function AudienceStatPreview({
               </div>
               <div className="bar-meta">
                 <span>
-                  Độ phủ thiết bị: <strong>{percentReceive}%</strong> ({withToken.toLocaleString('vi-VN')} / {total.toLocaleString('vi-VN')})
+                  Thiết bị đăng ký thông báo: <strong>{percentReceive}%</strong> ({withToken.toLocaleString('vi-VN')} / {total.toLocaleString('vi-VN')})
                 </span>
-                {withToken === 0 && total > 0 && (
-                  <span className="alert-zero-note">
-                    Chưa có thiết bị nào đăng ký nhận thông báo
-                  </span>
-                )}
               </div>
             </div>
           )}
+
+          <div
+            style={{
+              marginTop: 10,
+              paddingTop: 10,
+              borderTop: '1px solid var(--line)',
+              fontSize: 12,
+              color: 'var(--muted)',
+              lineHeight: 1.5,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 3,
+            }}
+          >
+            {isScheduled && (
+              <span>
+                • Với lịch hẹn giờ: danh sách người nhận thực tế sẽ được lấy <strong>tại thời điểm gửi</strong>.
+              </span>
+            )}
+            <span>
+              • Mọi người dùng thuộc đối tượng (kể cả chưa bật thông báo trên thiết bị) đều nhận được thông báo trong{' '}
+              <strong>Hộp thông báo (mục Chung)</strong> của ứng dụng.
+            </span>
+          </div>
         </>
       )}
     </div>

@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
 import {
-  BellRing,
   ChevronLeft,
   ChevronRight,
+  Pencil,
   RefreshCw,
   Search,
+  XCircle,
 } from 'lucide-react'
 import {
   AUDIENCE_MAP,
@@ -12,15 +13,9 @@ import {
   formatVnDateTime,
 } from './broadcastUtils'
 
-const STATUS_DOT_TONE = {
-  COMPLETED: 'positive',
-  SENDING: 'warning',
-  FAILED: 'danger',
-}
-
 /**
  * BroadcastHistoryTable
- * Bảng lịch sử các đợt phát thông báo đồng bộ theo chuẩn thiết kế của ReportTable & DrugTable
+ * Bảng lịch sử các đợt gửi & lên lịch thông báo — đồng bộ style dash-panel với tab Soạn thông báo
  */
 export default function BroadcastHistoryTable({
   items = [],
@@ -31,6 +26,8 @@ export default function BroadcastHistoryTable({
   onSizeChange,
   onRefresh,
   onViewDetail,
+  onEdit,
+  onCancelSchedule,
   onSwitchToCompose,
 }) {
   const [searchQuery, setSearchQuery] = useState('')
@@ -50,27 +47,37 @@ export default function BroadcastHistoryTable({
         const q = searchQuery.toLowerCase().trim()
         const t = String(row.title || '').toLowerCase()
         const b = String(row.body || '').toLowerCase()
-        if (!t.includes(q) && !b.includes(q)) return false
+        const idStr = String(row.id || '').toLowerCase()
+        if (!t.includes(q) && !b.includes(q) && !idStr.includes(q)) return false
       }
       return true
     })
   }, [items, audienceFilter, statusFilter, searchQuery])
 
   return (
-    <section className="panel" style={{ borderRadius: 18, overflow: 'hidden' }}>
-      {/* ── Toolbar tìm kiếm & bộ lọc ── */}
+    <section
+      className="panel dash-panel"
+      style={{
+        padding: 0,
+        overflow: 'hidden',
+        borderRadius: 'var(--radius-lg)',
+        border: '1px solid var(--line)',
+        boxShadow: '0 1px 3px rgba(0, 0, 0, 0.02)',
+      }}
+    >
+      {/* ── Header + Toolbar đồng bộ compose-card ── */}
       <div
         className="toolbar"
         style={{
           flexWrap: 'wrap',
           gap: 10,
-          padding: '14px 18px',
+          padding: '18px 22px',
           borderBottom: '1px solid var(--line)',
           backgroundColor: '#fff',
         }}
       >
-        <div className="search" style={{ flex: '1 1 260px', minWidth: 220, borderRadius: 'var(--radius-pill)' }}>
-          <Search aria-hidden="true" style={{ width: 15, height: 15, color: 'var(--muted)' }} />
+        <div className="search" style={{ flex: '1 1 260px', minWidth: 220, borderRadius: 10 }}>
+          <Search aria-hidden="true" />
           <input
             type="search"
             value={searchQuery}
@@ -84,11 +91,11 @@ export default function BroadcastHistoryTable({
           value={audienceFilter}
           onChange={(e) => setAudienceFilter(e.target.value)}
           aria-label="Lọc theo đối tượng nhận"
-          style={{ minWidth: 165, borderRadius: 12 }}
+          style={{ minWidth: 155, borderRadius: 10 }}
         >
           <option value="ANY">Tất cả đối tượng</option>
           <option value="ALL">Tất cả người dùng</option>
-          <option value="PATIENT">Bệnh nhân & Gia đình</option>
+          <option value="PATIENT">Bệnh nhân</option>
           <option value="PHARMACIST">Dược sĩ</option>
         </select>
 
@@ -96,12 +103,14 @@ export default function BroadcastHistoryTable({
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
           aria-label="Lọc theo trạng thái"
-          style={{ minWidth: 155, borderRadius: 12 }}
+          style={{ minWidth: 155, borderRadius: 10 }}
         >
           <option value="ALL">Tất cả trạng thái</option>
-          <option value="COMPLETED">Hoàn tất</option>
+          <option value="SCHEDULED">Đã lên lịch</option>
           <option value="SENDING">Đang gửi</option>
+          <option value="COMPLETED">Hoàn thành</option>
           <option value="FAILED">Thất bại</option>
+          <option value="CANCELLED">Đã huỷ</option>
         </select>
 
         <button
@@ -110,14 +119,14 @@ export default function BroadcastHistoryTable({
           disabled={loading}
           onClick={onRefresh}
           title="Tải lại danh sách"
-          style={{ borderRadius: 12 }}
+          style={{ borderRadius: 10 }}
         >
           <RefreshCw className={`icon-sm ${loading ? 'spin-icon' : ''}`} aria-hidden="true" />
           <span>Làm mới</span>
         </button>
       </div>
 
-      {/* ── Nội dung bảng ── */}
+      {/* ── Bảng dữ liệu ── */}
       {error ? (
         <div className="dash-block-state dash-block-error" role="alert" style={{ padding: '40px 20px' }}>
           <p>{error}</p>
@@ -126,76 +135,54 @@ export default function BroadcastHistoryTable({
           </button>
         </div>
       ) : (
-        <div className="table-wrap" style={{ overflowX: 'auto', minHeight: 280 }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+        <div className="table-wrap">
+          <table>
             <thead>
               <tr>
-                <th style={{ minWidth: 280 }}>THÔNG BÁO</th>
-                <th style={{ width: 160 }}>ĐỐI TƯỢNG</th>
-                <th style={{ width: 210 }}>KẾT QUẢ PHÂN PHÁT</th>
-                <th style={{ width: 165 }}>THỜI GIAN GỬI</th>
-                <th style={{ width: 130 }}>TRẠNG THÁI</th>
-                <th style={{ width: 95, textAlign: 'right' }}>THAO TÁC</th>
+                <th style={{ width: '34%' }}>THÔNG BÁO</th>
+                <th style={{ width: '12%' }}>ĐỐI TƯỢNG</th>
+                <th style={{ width: '16%' }}>PHÂN PHÁT</th>
+                <th style={{ width: '15%' }}>THỜI GIAN</th>
+                <th style={{ width: '12%' }}>TRẠNG THÁI</th>
+                <th style={{ width: '11%', textAlign: 'center' }}>THAO TÁC</th>
               </tr>
             </thead>
             <tbody>
               {loading && items.length === 0 ? (
                 Array.from({ length: 5 }).map((_, i) => (
                   <tr key={`skel-${i}`}>
-                    <td><div style={{ width: '85%', height: 16, background: '#f1f5f9', borderRadius: 4 }} /></td>
-                    <td><div style={{ width: 100, height: 14, background: '#f1f5f9', borderRadius: 4 }} /></td>
-                    <td><div style={{ width: 140, height: 14, background: '#f1f5f9', borderRadius: 4 }} /></td>
-                    <td><div style={{ width: 120, height: 14, background: '#f1f5f9', borderRadius: 4 }} /></td>
-                    <td><div style={{ width: 85, height: 16, background: '#f1f5f9', borderRadius: 4 }} /></td>
+                    <td><div style={{ width: '85%', height: 14, background: '#f1f5f9', borderRadius: 4 }} /></td>
+                    <td><div style={{ width: 68, height: 14, background: '#f1f5f9', borderRadius: 4 }} /></td>
+                    <td><div style={{ width: 92, height: 14, background: '#f1f5f9', borderRadius: 4 }} /></td>
+                    <td><div style={{ width: 104, height: 14, background: '#f1f5f9', borderRadius: 4 }} /></td>
+                    <td><div style={{ width: 78, height: 14, background: '#f1f5f9', borderRadius: 4 }} /></td>
                     <td style={{ textAlign: 'right' }}>
-                      <div style={{ width: 64, height: 26, background: '#f1f5f9', borderRadius: 4, marginLeft: 'auto' }} />
+                      <div style={{ width: 56, height: 24, background: '#f1f5f9', borderRadius: 4, marginLeft: 'auto' }} />
                     </td>
                   </tr>
                 ))
               ) : filteredItems.length === 0 ? (
                 <tr>
-                  <td colSpan={6} style={{ padding: '52px 20px', textAlign: 'center' }}>
-                    <div
-                      style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: 'var(--muted)',
-                      }}
-                    >
-                      <div
-                        style={{
-                          width: 44,
-                          height: 44,
-                          borderRadius: '50%',
-                          background: '#f8fafc',
-                          border: '1px solid #e2e8f0',
-                          display: 'grid',
-                          placeItems: 'center',
-                          marginBottom: 10,
-                          color: 'var(--muted)',
-                        }}
-                      >
-                        <BellRing style={{ width: 20, height: 20 }} />
-                      </div>
-                      <strong style={{ fontSize: 15, color: 'var(--ink)', marginBottom: 4 }}>
+                  <td colSpan={6} style={{ padding: '44px 20px', textAlign: 'center' }}>
+                    <div style={{ color: 'var(--muted)', fontSize: 13.5 }}>
+                      <strong style={{ display: 'block', color: 'var(--ink)', fontSize: 14, marginBottom: 4 }}>
                         {items.length === 0 ? 'Chưa có đợt thông báo nào' : 'Không tìm thấy đợt thông báo phù hợp'}
                       </strong>
-                      <span style={{ fontSize: 13, maxWidth: 380 }}>
+                      <span>
                         {items.length === 0
-                          ? 'Các đợt gửi thông báo đẩy qua hệ thống sẽ được lưu lại tại đây.'
-                          : 'Không có bản ghi nào khớp với từ khóa hoặc bộ lọc hiện tại.'}
+                          ? 'Các thông báo gửi ngay hoặc hẹn giờ sẽ được lưu lại tại đây.'
+                          : 'Thử thay đổi từ khóa hoặc bộ lọc trạng thái.'}
                       </span>
                       {items.length === 0 && onSwitchToCompose && (
-                        <button
-                          type="button"
-                          className="btn primary-forest"
-                          onClick={onSwitchToCompose}
-                          style={{ marginTop: 14 }}
-                        >
-                          Soạn thông báo mới
-                        </button>
+                        <div style={{ marginTop: 14 }}>
+                          <button
+                            type="button"
+                            className="btn primary-forest"
+                            onClick={onSwitchToCompose}
+                          >
+                            Soạn thông báo mới
+                          </button>
+                        </div>
                       )}
                     </div>
                   </td>
@@ -203,8 +190,23 @@ export default function BroadcastHistoryTable({
               ) : (
                 filteredItems.map((row) => {
                   const audienceMeta = AUDIENCE_MAP[row.target_audience] || AUDIENCE_MAP.ALL
-                  const statusMeta = STATUS_MAP[row.status] || STATUS_MAP.COMPLETED
-                  const dotTone = STATUS_DOT_TONE[row.status] || 'positive'
+                  const statusMeta = STATUS_MAP[row.status] || {
+                    label: row.status,
+                    dotTone: 'neutral',
+                  }
+                  const isScheduled = row.status === 'SCHEDULED'
+                  const isCancelled = row.status === 'CANCELLED'
+                  const hideStats = isScheduled || isCancelled
+                  const timeValue = isScheduled
+                    ? row.scheduled_at
+                    : isCancelled
+                      ? (row.cancelled_at || row.updated_at || row.created_at)
+                      : (row.sent_at || row.created_at)
+                  const timeCaption = isScheduled
+                    ? 'Lịch hẹn gửi'
+                    : isCancelled
+                      ? 'Thời điểm huỷ'
+                      : 'Thời điểm gửi'
 
                   const total = Number(row.total_targets || 0)
                   const success = Number(row.success_count || 0)
@@ -215,57 +217,60 @@ export default function BroadcastHistoryTable({
                     <tr
                       key={row.id}
                       onClick={() => onViewDetail?.(row.id)}
-                      style={{ cursor: 'pointer', transition: 'background-color 0.12s ease' }}
+                      style={{ cursor: 'pointer' }}
                     >
-                      {/* 1. Thông báo (Tiêu đề + Nội dung) */}
+                      {/* 1. Thông báo */}
                       <td>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 3, maxWidth: 420 }}>
-                          <strong style={{ fontSize: 14, color: 'var(--ink)', fontWeight: 600 }}>
+                        <div className="ut-person-text" style={{ maxWidth: 380 }}>
+                          <strong title={row.title} style={{ fontSize: 13.5 }}>
                             {row.title}
                           </strong>
-                          <span
-                            title={row.body}
-                            style={{
-                              fontSize: 13,
-                              color: 'var(--muted)',
-                              display: '-webkit-box',
-                              WebkitLineClamp: 1,
-                              WebkitBoxOrient: 'vertical',
-                              overflow: 'hidden',
-                              lineHeight: 1.4,
-                            }}
-                          >
+                          <span title={row.body}>
                             {row.body}
                           </span>
                         </div>
                       </td>
 
                       {/* 2. Đối tượng */}
-                      <td style={{ fontSize: 13.5, color: 'var(--ink)' }}>
-                        {audienceMeta.fullLabel}
+                      <td className="ut-role">{audienceMeta.label}</td>
+
+                      {/* 3. Phân phát */}
+                      <td style={{ fontVariantNumeric: 'tabular-nums' }}>
+                        {hideStats ? (
+                          <span className="ut-cell-muted">-</span>
+                        ) : (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                            <span style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--ink)' }}>
+                              {success.toLocaleString('vi-VN')} / {total.toLocaleString('vi-VN')}
+                            </span>
+                            <span style={{ fontSize: 11.5, color: failure > 0 ? 'var(--red)' : 'var(--muted)' }}>
+                              {failure > 0 ? `${failure.toLocaleString('vi-VN')} lỗi` : ''}
+                              {failure > 0 && skipped > 0 ? ' · ' : ''}
+                              {skipped > 0 ? `${skipped.toLocaleString('vi-VN')} chưa ĐK` : ''}
+                              {failure === 0 && skipped === 0 ? 'Đã gửi tất cả' : ''}
+                            </span>
+                          </div>
+                        )}
                       </td>
 
-                      {/* 3. Kết quả phân phát */}
-                      <td>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 2, lineHeight: 1.35 }}>
-                          <strong style={{ fontSize: 13.5, color: 'var(--forest)', fontWeight: 600 }}>
-                            {success.toLocaleString('vi-VN')} / {total.toLocaleString('vi-VN')} thiết bị
-                          </strong>
-                          <span style={{ fontSize: 12, color: 'var(--muted)' }}>
-                            {failure > 0 ? `${failure.toLocaleString('vi-VN')} lỗi · ` : ''}
-                            {skipped > 0 ? `${skipped.toLocaleString('vi-VN')} bỏ qua` : 'Không có lỗi'}
+                      {/* 4. Thời gian */}
+                      <td style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                          <span style={{ fontSize: 13, color: 'var(--ink)' }}>
+                            {formatVnDateTime(timeValue)}
+                          </span>
+                          <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                            {timeCaption}
                           </span>
                         </div>
                       </td>
 
-                      {/* 4. Thời gian gửi */}
-                      <td style={{ fontSize: 13, color: 'var(--ink)', whiteSpace: 'nowrap' }}>
-                        {formatVnDateTime(row.sent_at || row.created_at)}
-                      </td>
-
-                      {/* 5. Trạng thái */}
+                      {/* 7. Trạng thái */}
                       <td>
-                        <span className={`status ${dotTone}`}>
+                        <span
+                          className={`status ${statusMeta.dotTone || 'neutral'}`}
+                          style={{ fontSize: 12.5 }}
+                        >
                           <i aria-hidden="true" />
                           {statusMeta.label}
                         </span>
@@ -273,23 +278,49 @@ export default function BroadcastHistoryTable({
 
                       {/* 6. Thao tác */}
                       <td style={{ textAlign: 'right' }}>
-                        <button
-                          type="button"
-                          className="btn secondary"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            onViewDetail?.(row.id)
-                          }}
-                          style={{
-                            padding: '6px 14px',
-                            fontSize: 12.5,
-                            fontWeight: 600,
-                            borderRadius: 'var(--radius-pill)',
-                            whiteSpace: 'nowrap',
-                          }}
+                        <div
+                          className="ut-actions"
+                          style={{ display: 'flex', justifyContent: 'flex-end', width: '100%' }}
                         >
-                          Chi tiết
-                        </button>
+                          {isScheduled && (
+                            <>
+                              <button
+                                type="button"
+                                className="ut-act"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  onEdit?.(row)
+                                }}
+                                title="Chỉnh sửa lịch gửi"
+                              >
+                                <Pencil aria-hidden="true" /> Sửa
+                              </button>
+                              <button
+                                type="button"
+                                className="ut-act danger"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  onCancelSchedule?.(row)
+                                }}
+                                title="Huỷ lịch gửi"
+                              >
+                                <XCircle aria-hidden="true" /> Huỷ
+                              </button>
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            className="user-row-expand-btn"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              onViewDetail?.(row.id)
+                            }}
+                            title="Xem chi tiết"
+                            aria-label={`Xem chi tiết ${row.title}`}
+                          >
+                            <ChevronRight className="user-row-expand-icon" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   )
@@ -306,16 +337,16 @@ export default function BroadcastHistoryTable({
           className="toolbar"
           style={{
             justifyContent: 'space-between',
-            padding: '11px 16px',
+            padding: '14px 22px',
             borderTop: '1px solid var(--line)',
             backgroundColor: '#fff',
             flexWrap: 'wrap',
             gap: 12,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <span className="muted" style={{ fontSize: 12.5 }}>
-              Tổng số <strong>{pagination.totalItems}</strong> đợt thông báo · Trang{' '}
+              Tổng <strong>{pagination.totalItems}</strong> chiến dịch · Trang{' '}
               <strong>{pagination.page}</strong> / {Math.max(Number(pagination.totalPages || 1), 1)}
             </span>
 
@@ -345,12 +376,12 @@ export default function BroadcastHistoryTable({
               className="btn secondary"
               disabled={(pagination.page || 1) <= 1 || loading}
               onClick={() => onPageChange?.((pagination.page || 1) - 1)}
-              style={{ padding: '6px 14px', fontSize: 12.5, borderRadius: 10, display: 'inline-flex', alignItems: 'center', gap: 4 }}
+              style={{ padding: '5px 12px', fontSize: 12.5, borderRadius: 10, display: 'inline-flex', alignItems: 'center', gap: 4 }}
             >
               <ChevronLeft style={{ width: 14, height: 14 }} aria-hidden="true" />
               <span>Trước</span>
             </button>
-            <span style={{ fontSize: 12.5, fontWeight: 600, padding: '0 6px', color: 'var(--forest)' }}>
+            <span style={{ fontSize: 12.5, fontWeight: 600, padding: '0 6px', color: 'var(--ink)' }}>
               {pagination.page || 1}
             </span>
             <button
@@ -358,7 +389,7 @@ export default function BroadcastHistoryTable({
               className="btn secondary"
               disabled={(pagination.page || 1) >= (pagination.totalPages || 1) || loading}
               onClick={() => onPageChange?.((pagination.page || 1) + 1)}
-              style={{ padding: '6px 14px', fontSize: 12.5, borderRadius: 10, display: 'inline-flex', alignItems: 'center', gap: 4 }}
+              style={{ padding: '5px 12px', fontSize: 12.5, borderRadius: 10, display: 'inline-flex', alignItems: 'center', gap: 4 }}
             >
               <span>Sau</span>
               <ChevronRight style={{ width: 14, height: 14 }} aria-hidden="true" />

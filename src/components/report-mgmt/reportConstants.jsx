@@ -238,12 +238,60 @@ export function getCategoryLabel(report) {
   return 'Chưa phân loại'
 }
 
+export function normalizeSenderRole(role = '') {
+  const r = String(role || '').toUpperCase().trim()
+  if (r === 'PHARMACIST' || r === 'DUOC_SI' || r === 'DƯỢC SĨ') {
+    return 'PHARMACIST'
+  }
+  return 'PATIENT'
+}
+
+export function isReportUnresolved(report) {
+  const st = String(report?.status || '').toUpperCase().trim()
+  return st !== 'RESOLVED' && st !== 'DISMISSED'
+}
+
+export function findMatchingRoutingRule(report, routingRules = []) {
+  if (!report || !Array.isArray(routingRules) || routingRules.length === 0) return null
+  const senderRole = normalizeSenderRole(
+    report?.sender_role || report?.reporter?.role || report?.reporter_role || report?.role
+  )
+  let cat = String(report?.category || '').toUpperCase().trim()
+  if (!cat) {
+    const topic = String(report?.topic || '').toUpperCase().trim()
+    if (topic === 'CONSULTATION') cat = 'CONSULTATION_QUALITY'
+    else if (topic === 'PAYMENT') cat = 'PAYMENT'
+    else if (topic === 'TECHNICAL') cat = 'TECHNICAL'
+    else if (topic === 'OTHER') cat = 'OTHER'
+  }
+  if (!cat) return null
+
+  return (
+    routingRules.find(
+      (r) =>
+        normalizeSenderRole(r?.sender_role) === senderRole &&
+        String(r?.category || '').toUpperCase().trim() === cat
+    ) ||
+    routingRules.find((r) => String(r?.category || '').toUpperCase().trim() === cat) ||
+    null
+  )
+}
+
 /**
  * Tự động phân luồng (định tuyến) ca khiếu nại vào hàng chờ (Queue)
- * dựa theo danh mục (category), chủ đề (topic) theo đúng 11 quy tắc định tuyến của hệ thống.
+ * dựa theo bảng quy tắc định tuyến hiện hành, danh mục (category), chủ đề (topic).
  */
-export function resolveReportQueue(report) {
+export function resolveReportQueue(report, routingRules = null) {
   if (!report) return 'SUPPORT'
+
+  if (isReportUnresolved(report) && Array.isArray(routingRules) && routingRules.length > 0) {
+    const matched = findMatchingRoutingRule(report, routingRules)
+    const ruleQ = String(matched?.queue || '').toUpperCase().trim()
+    if (ruleQ && QUEUES[ruleQ]) {
+      return ruleQ
+    }
+  }
+
   const rawQ = String(report.queue || '').toUpperCase().trim()
   if (rawQ && QUEUES[rawQ]) {
     return rawQ
@@ -268,16 +316,229 @@ export function resolveReportQueue(report) {
 }
 
 /**
+ * Xác định khiếu nại có thuộc phạm vi thẩm định chuyên môn (chỉ phân công Dược sĩ kiểm duyệt viên)
+ * Chỉ áp dụng cho hàng chờ Chuyên môn (CLINICAL) và An toàn (SAFETY)
+ */
+export function isClinicalReportScope(report, routingRules = null) {
+  if (!report) return false
+  const resolvedQueue = resolveReportQueue(report, routingRules)
+  return resolvedQueue === 'CLINICAL' || resolvedQueue === 'SAFETY'
+}
+
+/**
+ * Trích xuất object đánh giá chuyên môn (hỗ trợ snake_case, camelCase, array, hoặc fallback từ field top-level)
+ */
+export function extractClinicalAssessment(report) {
+  if (!report) return null
+  const raw =
+    report?.clinical_assessment ??
+    report?.clinicalAssessment ??
+    report?.report_assessments ??
+    report?.report_assessment ??
+    report?.clinical_assessments ??
+    report?.clinicalAssessments ??
+    report?.assessment ??
+    report?.assessments ??
+    null
+
+  let extracted = null
+  if (Array.isArray(raw)) {
+    const active = raw.find((item) => {
+      const st = String(item?.status || '').toUpperCase().trim()
+      return st !== 'CANCELLED' && st !== 'UNASSIGNED'
+    })
+    extracted = active || (raw.length > 0 ? raw[0] : null)
+  } else if (raw && typeof raw === 'object') {
+    extracted = raw
+  }
+
+  if (extracted && typeof extracted === 'object') {
+    const reviewerObj = Array.isArray(extracted?.reviewer)
+      ? extracted.reviewer[0]
+      : extracted?.reviewer
+    return {
+      ...extracted,
+      reviewer: reviewerObj || null,
+    }
+  }
+
+  const fallbackReviewerId =
+    report?.reviewer?.user_id ||
+    report?.reviewer?.id ||
+    report?.reviewer_id ||
+    report?.reviewerId ||
+    report?.clinical_reviewer?.user_id ||
+    report?.clinical_reviewer?.id ||
+    report?.clinical_reviewer_id ||
+    report?.clinicalReviewerId ||
+    report?.assigned_reviewer?.user_id ||
+    report?.assigned_reviewer?.id ||
+    report?.assigned_reviewer_id ||
+    report?.assignedReviewerId ||
+    null
+  const fallbackReviewerObj = Array.isArray(report?.reviewer)
+    ? report.reviewer[0]
+    : Array.isArray(report?.clinical_reviewer)
+    ? report.clinical_reviewer[0]
+    : report?.reviewer ||
+      report?.clinical_reviewer ||
+      report?.assigned_reviewer ||
+      null
+  const fallbackReviewerName =
+    report?.reviewer_name ||
+    report?.reviewerName ||
+    report?.clinical_reviewer_name ||
+    report?.assigned_reviewer_name ||
+    ''
+
+  if (fallbackReviewerId || fallbackReviewerObj || fallbackReviewerName) {
+    return {
+      status: report?.assessment_status || report?.assessmentStatus || 'CLAIMED',
+      reviewer_id: fallbackReviewerId,
+      reviewer: fallbackReviewerObj,
+      reviewer_name: fallbackReviewerName,
+      created_at: report?.updated_at || report?.created_at || null,
+    }
+  }
+
+  return null
+}
+
+/**
+ * Lấy nhãn hiển thị Dược sĩ kiểm duyệt viên được phân công cho ca chuyên môn (luôn có tiền tố DS.)
+ */
+export function resolveClinicalReviewerName(report, userMap = {}) {
+  const unwrap = (val) => (Array.isArray(val) ? val[0] : val)
+  const assessment = unwrap(extractClinicalAssessment(report))
+  const reviewerObj = unwrap(
+    assessment?.reviewer ||
+    assessment?.clinical_reviewer ||
+    assessment?.reviewer_user ||
+    assessment?.pharmacist ||
+    report?.reviewer ||
+    report?.clinical_reviewer ||
+    report?.assigned_reviewer ||
+    null
+  )
+  const reviewerId =
+    reviewerObj?.user_id ||
+    reviewerObj?.id ||
+    assessment?.reviewer_id ||
+    assessment?.reviewerId ||
+    assessment?.clinical_reviewer_id ||
+    assessment?.clinicalReviewerId ||
+    assessment?.pharmacist_id ||
+    assessment?.pharmacistId ||
+    report?.reviewer_id ||
+    report?.reviewerId ||
+    report?.clinical_reviewer_id ||
+    report?.clinicalReviewerId ||
+    report?.assigned_reviewer_id ||
+    report?.assignedReviewerId ||
+    null
+
+  let mappedEntry = null
+  if (reviewerId && userMap && typeof userMap === 'object') {
+    const strId = String(reviewerId).trim()
+    mappedEntry = userMap[strId] || userMap[strId.toLowerCase()]
+    if (!mappedEntry) {
+      mappedEntry = Object.values(userMap).find((u) => {
+        const uId = String(u?.user_id || u?.id || u?.users?.id || u?._id || '').trim()
+        return uId && uId.toLowerCase() === strId.toLowerCase()
+      })
+    }
+  }
+
+  const rawName =
+    reviewerObj?.users?.full_name ||
+    reviewerObj?.users?.fullName ||
+    reviewerObj?.user?.full_name ||
+    reviewerObj?.user?.fullName ||
+    reviewerObj?.full_name ||
+    reviewerObj?.fullName ||
+    reviewerObj?.name ||
+    assessment?.reviewer_name ||
+    assessment?.reviewerName ||
+    assessment?.clinical_reviewer_name ||
+    report?.reviewer_name ||
+    report?.reviewerName ||
+    report?.clinical_reviewer_name ||
+    report?.assigned_reviewer_name ||
+    mappedEntry?.users?.full_name ||
+    mappedEntry?.users?.fullName ||
+    mappedEntry?.user?.full_name ||
+    mappedEntry?.user?.fullName ||
+    mappedEntry?.full_name ||
+    mappedEntry?.fullName ||
+    mappedEntry?.name ||
+    ''
+
+  if (rawName && rawName.trim()) {
+    const clean = rawName.trim()
+    return clean.startsWith('DS.') ? clean : `DS. ${clean}`
+  }
+
+  // Nếu đã có reviewerId nhưng chưa tải kịp tên, hiển thị email hoặc tên đại diện với tiền tố DS.
+  const email =
+    reviewerObj?.users?.email ||
+    reviewerObj?.email ||
+    assessment?.reviewer_email ||
+    mappedEntry?.users?.email ||
+    mappedEntry?.email ||
+    ''
+  if (email && email.includes('@')) {
+    const username = email.split('@')[0]
+    return `DS. ${username}`
+  }
+
+  return reviewerId ? 'DS. Kiểm duyệt viên' : ''
+}
+
+/**
  * Tự động xác định mức độ ưu tiên theo quy tắc định tuyến
  */
-export function resolveReportPriority(report) {
+export function resolveReportPriority(report, routingRules = null) {
+  if (isReportUnresolved(report) && Array.isArray(routingRules) && routingRules.length > 0) {
+    const matched = findMatchingRoutingRule(report, routingRules)
+    const ruleP = String(matched?.default_priority || '').toUpperCase().trim()
+    if (ruleP && PRIORITIES[ruleP]) {
+      return ruleP
+    }
+  }
+
   const rawP = String(report?.priority || '').toUpperCase().trim()
   if (rawP && PRIORITIES[rawP]) {
     return rawP
   }
-  const q = resolveReportQueue(report)
+  const q = resolveReportQueue(report, routingRules)
   if (q === 'SAFETY') return 'HIGH'
   return 'NORMAL'
+}
+
+const PRIORITY_RANK = { HIGH: 0, NORMAL: 1, LOW: 2 }
+const QUEUE_RANK = { SAFETY: 0, CLINICAL: 1, FINANCE: 2, SUPPORT: 3 }
+
+/**
+ * Sắp xếp danh sách khiếu nại theo trạng thái tồn đọng -> độ ưu tiên -> hàng chờ -> thời gian mới nhất
+ */
+export function sortReportsForQueue(list = [], routingRules = null) {
+  return [...list].sort((a, b) => {
+    const aUnresolved = isReportUnresolved(a) ? 0 : 1
+    const bUnresolved = isReportUnresolved(b) ? 0 : 1
+    if (aUnresolved !== bUnresolved) return aUnresolved - bUnresolved
+
+    const aPrio = PRIORITY_RANK[resolveReportPriority(a, routingRules)] ?? 1
+    const bPrio = PRIORITY_RANK[resolveReportPriority(b, routingRules)] ?? 1
+    if (aPrio !== bPrio) return aPrio - bPrio
+
+    const aQueue = QUEUE_RANK[resolveReportQueue(a, routingRules)] ?? 3
+    const bQueue = QUEUE_RANK[resolveReportQueue(b, routingRules)] ?? 3
+    if (aQueue !== bQueue) return aQueue - bQueue
+
+    const aTime = new Date(a?.created_at || a?.createdAt || 0).getTime() || 0
+    const bTime = new Date(b?.created_at || b?.createdAt || 0).getTime() || 0
+    return bTime - aTime
+  })
 }
 
 export const STATUSES = {
@@ -287,38 +548,38 @@ export const STATUSES = {
 }
 
 /**
- * Định dạng hiển thị Tên Admin (ví dụ: Admin lethanh)
+ * Định dạng hiển thị Tên Quản trị viên (ví dụ: QTV. Lê Thành)
  */
 export function formatAdminLabel(adm) {
   if (!adm) return 'Chưa giao'
   if (typeof adm === 'string') {
     const s = adm.trim()
     if (!s || s === 'unassigned') return 'Chưa giao'
-    if (s.toLowerCase().startsWith('admin')) return s
-    return `Admin ${s}`
+    if (/^qtv(\.|\s|$)/i.test(s)) return s
+    return `QTV. ${s}`
   }
+  const name = adm.full_name || adm.fullName || adm.name || ''
   const username =
     adm.username ||
     adm.user_name ||
     adm.userName ||
     (adm.email ? adm.email.split('@')[0] : '')
-  const name = adm.full_name || adm.fullName || adm.name || ''
 
-  // Ưu tiên username nếu có (như lethanh) hoặc lấy họ tên
-  const display = username || name || (adm.email ? adm.email.split('@')[0] : '')
+  // Ưu tiên họ tên đầy đủ trước, fallback về username/email
+  const display = name || username
   const clean = String(display || '').trim()
-  if (!clean) return 'Admin'
-  if (clean.toLowerCase().startsWith('admin')) {
+  if (!clean) return 'QTV'
+  if (/^qtv(\.|\s|$)/i.test(clean)) {
     return clean
   }
-  return `Admin ${clean}`
+  return `QTV. ${clean}`
 }
 
 export function resolveAdminName(idOrValue, adminMap = {}) {
   if (!idOrValue) return null
   const str = String(idOrValue).trim()
   if (!str || str === 'unassigned') return 'Chưa giao'
-  if (str === 'me') return 'Admin (Tôi)'
+  if (str === 'me') return 'QTV (Tôi)'
 
   // Tra cứu trong adminMap
   if (adminMap && typeof adminMap === 'object') {
@@ -337,12 +598,12 @@ export function resolveAdminName(idOrValue, adminMap = {}) {
 
   // Khớp với mã admin 8642e79a (user lethanh trong hệ thống)
   if (str.toLowerCase().startsWith('8642e79a')) {
-    return 'Admin lethanh'
+    return 'QTV. lethanh'
   }
 
-  // Nếu là chuỗi UUID chưa tìm thấy trong map, hiển thị Admin chuẩn
+  // Nếu là chuỗi UUID chưa tìm thấy trong map, hiển thị QTV chuẩn
   if (/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(str)) {
-    return 'Admin'
+    return 'QTV'
   }
 
   return formatAdminLabel(str)

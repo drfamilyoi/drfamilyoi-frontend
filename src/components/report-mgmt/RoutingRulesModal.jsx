@@ -77,48 +77,63 @@ export default function RoutingRulesModal({ open, onClose, onSuccess }) {
     setSuccessMsg(null)
 
     try {
+      const normalizedRules = rules.map((r) => ({
+        sender_role: r.sender_role,
+        category: r.category,
+        queue: r.queue,
+        default_priority: r.default_priority,
+      }))
       const targetRules = changedRules.length > 0 ? changedRules : rules
+      let savedRes = null
+
       if (changedRules.length > 1) {
         // Hỗ trợ cả backend nhận mảng `rules` lẫn backend nhận từng rule đơn lẻ
         try {
-          await updateReportRoutingRules({
+          savedRes = await updateReportRoutingRules({
             ...targetRules[0],
-            rules: targetRules.map((r) => ({
-              sender_role: r.sender_role,
-              category: r.category,
-              queue: r.queue,
-              default_priority: r.default_priority,
-            })),
+            apply_to_existing: true,
+            recalculate_open_reports: true,
+            rules: normalizedRules,
           })
         } catch {
           for (const r of changedRules) {
-            await updateReportRoutingRules({
+            savedRes = await updateReportRoutingRules({
               sender_role: r.sender_role,
               category: r.category,
               queue: r.queue,
               default_priority: r.default_priority,
+              apply_to_existing: true,
+              recalculate_open_reports: true,
             })
           }
         }
       } else {
         const first = targetRules[0] || {}
-        await updateReportRoutingRules({
+        savedRes = await updateReportRoutingRules({
           sender_role: first.sender_role,
           category: first.category,
           queue: first.queue,
           default_priority: first.default_priority,
-          rules: rules.map((r) => ({
-            sender_role: r.sender_role,
-            category: r.category,
-            queue: r.queue,
-            default_priority: r.default_priority,
-          })),
+          apply_to_existing: true,
+          recalculate_open_reports: true,
+          rules: normalizedRules,
         })
       }
 
+      const reroutedCount =
+        savedRes?.rerouted_count ??
+        savedRes?.reroutedCount ??
+        savedRes?.updated_reports_count ??
+        savedRes?.data?.rerouted_count ??
+        null
+
       setInitialRules(rules.map((r) => ({ ...r })))
-      setSuccessMsg('Đã lưu quy tắc định tuyến thành công.')
-      if (onSuccess) onSuccess()
+      setSuccessMsg(
+        reroutedCount != null
+          ? `Đã lưu quy tắc định tuyến và kiểm tra lại toàn bộ hàng chờ (cập nhật ${reroutedCount} khiếu nại).`
+          : 'Đã lưu quy tắc định tuyến và kiểm tra lại toàn bộ hàng chờ.'
+      )
+      if (onSuccess) onSuccess(rules.map((r) => ({ ...r })), savedRes)
     } catch (err) {
       setErrorMsg(err.message || 'Không thể lưu quy tắc định tuyến. Vui lòng thử lại.')
     } finally {
@@ -212,7 +227,7 @@ export default function RoutingRulesModal({ open, onClose, onSuccess }) {
               lineHeight: 1.5,
             }}
           >
-            Thay đổi quy tắc định tuyến chỉ áp dụng cho các khiếu nại mới, không làm thay đổi hàng chờ của các khiếu nại đang mở.
+            Khi lưu thay đổi, hệ thống sẽ tự động kiểm tra lại toàn bộ khiếu nại chưa giải quyết để phân bổ lại hàng chờ và sắp xếp mức độ ưu tiên phù hợp theo quy tắc mới.
           </div>
 
           {errorMsg && (

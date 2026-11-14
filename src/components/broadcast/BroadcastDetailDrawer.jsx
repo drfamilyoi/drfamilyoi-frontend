@@ -177,8 +177,11 @@ export default function BroadcastDetailDrawer({
   const pctSuccess = total > 0 ? Math.round((successCount / total) * 100) : 0
 
   const audience = AUDIENCE_MAP[data?.target_audience] || AUDIENCE_MAP.ALL
-  const statusMeta = STATUS_MAP[data?.status] || STATUS_MAP.COMPLETED
-  const dotTone = STATUS_DOT_TONE[data?.status] || 'positive'
+  const statusMeta = STATUS_MAP[data?.status] || {
+    label: data?.status || '—',
+    pillClass: 'neutral',
+  }
+  const hideStats = data?.status === 'SCHEDULED' || data?.status === 'CANCELLED'
 
   return (
     <div
@@ -204,14 +207,15 @@ export default function BroadcastDetailDrawer({
         style={{
           position: 'relative',
           background: '#fff',
-          borderRadius: 24,
+          borderRadius: 12,
           border: '1px solid var(--line)',
-          width: 'min(860px, 100%)',
+          borderTop: '4px solid var(--forest)',
+          width: 'min(740px, 100%)',
           maxHeight: '90vh',
           display: 'flex',
           flexDirection: 'column',
           textAlign: 'left',
-          boxShadow: '0 24px 60px rgba(0,0,0,0.25)',
+          boxShadow: '0 24px 60px rgba(0,0,0,0.22)',
           padding: 0,
           overflow: 'hidden',
         }}
@@ -220,20 +224,20 @@ export default function BroadcastDetailDrawer({
         {/* ── 1. Header chuẩn dự án ── */}
         <div
           style={{
-            padding: '14px 22px',
+            padding: '14px 20px',
             borderBottom: '1px solid var(--line)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: 12,
+            background: '#fff',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
             <h2
               id="broadcast-modal-title"
               style={{
-                fontFamily: 'var(--serif)',
-                fontSize: 18,
+                fontSize: 16,
                 fontWeight: 600,
                 color: 'var(--forest)',
                 margin: 0,
@@ -241,10 +245,15 @@ export default function BroadcastDetailDrawer({
             >
               Chi tiết đợt thông báo
             </h2>
-            <span className={`status ${dotTone}`}>
-              <i aria-hidden="true" />
-              {statusMeta.label}
-            </span>
+            {data?.status && (
+              <span
+                className={`status ${statusMeta.dotTone || 'neutral'}`}
+                style={{ fontSize: 12 }}
+              >
+                <i aria-hidden="true" />
+                {statusMeta.label}
+              </span>
+            )}
           </div>
 
           <div className="ud-head-actions">
@@ -322,45 +331,74 @@ export default function BroadcastDetailDrawer({
               </button>
             </div>
           ) : activeTab === 'general' ? (
-            <>
-              <div className="ud-general">
-                <section className="ud-section">
-                  <h3>Thông tin chung</h3>
-                  <dl className="ud-list">
-                    <Row label="Đối tượng nhận">{audience.fullLabel}</Row>
-                    <Row label="Trạng thái">{statusMeta.label}</Row>
-                    <Row label="Thời gian tạo">{formatVnDateTime(data?.created_at)}</Row>
-                    <Row label="Thời gian hoàn tất">{formatVnDateTime(data?.sent_at)}</Row>
-                  </dl>
-                </section>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+              <section className="ud-section" style={{ margin: 0 }}>
+                <h3>Thông tin chung</h3>
+                <dl className="ud-list">
+                  <Row label="Đối tượng nhận">{audience.fullLabel}</Row>
+                  <Row label="Trạng thái">
+                    <span
+                      className={`status ${statusMeta.dotTone || 'neutral'}`}
+                      style={{ fontSize: 12.5 }}
+                    >
+                      <i aria-hidden="true" />
+                      {statusMeta.label}
+                    </span>
+                  </Row>
+                  <Row label="Thời gian tạo">{formatVnDateTime(data?.created_at)}</Row>
+                  {data?.scheduled_at && (
+                    <Row label="Lịch hẹn gửi">{formatVnDateTime(data.scheduled_at)}</Row>
+                  )}
+                  {data?.sent_at && (
+                    <Row label="Thời gian gửi">{formatVnDateTime(data.sent_at)}</Row>
+                  )}
+                  {data?.cancelled_at && (
+                    <Row label="Thời gian huỷ">{formatVnDateTime(data.cancelled_at)}</Row>
+                  )}
+                  {data?.cancelled_by && (
+                    <Row label="Người huỷ">{data.cancelled_by}</Row>
+                  )}
+                </dl>
+              </section>
 
-                <section className="ud-section">
-                  <h3>Kết quả phân phát</h3>
-                  <dl className="ud-list">
-                    <Row label="Tổng tài khoản đích">
-                      <strong>{total.toLocaleString('vi-VN')}</strong>
-                    </Row>
-                    <Row label="Gửi thành công">
+              <section className="ud-section" style={{ margin: 0 }}>
+                <h3>Kết quả phân phát</h3>
+                <dl className="ud-list">
+                  <Row label="Tổng tài khoản đích">
+                    {hideStats ? '—' : <strong>{total.toLocaleString('vi-VN')}</strong>}
+                  </Row>
+                  <Row label="Gửi thành công">
+                    {hideStats ? (
+                      '—'
+                    ) : (
                       <strong style={{ color: 'var(--forest)' }}>
                         {successCount.toLocaleString('vi-VN')} ({pctSuccess}%)
                       </strong>
-                    </Row>
-                    <Row label="Gửi thất bại">
+                    )}
+                  </Row>
+                  <Row label="Gửi thất bại">
+                    {hideStats ? (
+                      '—'
+                    ) : (
                       <span style={{ color: failureCount > 0 ? 'var(--red)' : 'var(--ink)' }}>
                         {failureCount.toLocaleString('vi-VN')}
                       </span>
-                    </Row>
-                    <Row label="Bỏ qua (chưa có thiết bị)">
+                    )}
+                  </Row>
+                  <Row label="Bỏ qua (chưa có thiết bị)">
+                    {hideStats ? (
+                      '—'
+                    ) : (
                       <span style={{ color: 'var(--muted)' }}>
                         {skippedCount.toLocaleString('vi-VN')}
                       </span>
-                    </Row>
-                  </dl>
-                </section>
-              </div>
+                    )}
+                  </Row>
+                </dl>
+              </section>
 
-              <section className="ud-section">
-                <h3>Nội dung thông báo đã gửi</h3>
+              <section className="ud-section" style={{ margin: 0 }}>
+                <h3>Nội dung thông báo</h3>
                 <div
                   style={{
                     padding: '14px 16px',
@@ -389,7 +427,7 @@ export default function BroadcastDetailDrawer({
                   </p>
                 </div>
               </section>
-            </>
+            </div>
           ) : (
             <section className="ud-section">
               <div

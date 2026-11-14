@@ -1,13 +1,26 @@
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useLocation } from 'react-router-dom'
 import { RefreshCcw } from 'lucide-react'
-import { getAdminReports, claimAdminReport, getAdminUsers } from '../services/api'
+import {
+  getAdminReports,
+  claimAdminReport,
+  getAdminUsers,
+  getPharmacists,
+  getClinicalReviewers,
+  getReportRoutingRules,
+} from '../services/api'
 import { supabase } from '../services/supabase'
 import ReportStats from '../components/report-mgmt/ReportStats'
 import ReportTable from '../components/report-mgmt/ReportTable'
 import ReportDetailModal from '../components/report-mgmt/ReportDetailModal'
 import RoutingRulesModal from '../components/report-mgmt/RoutingRulesModal'
-import { resolveReportQueue, resolveReportPriority } from '../components/report-mgmt/reportConstants'
+import {
+  DEFAULT_ROUTING_RULES,
+  resolveReportQueue,
+  resolveReportPriority,
+  sortReportsForQueue,
+  extractClinicalAssessment,
+} from '../components/report-mgmt/reportConstants'
 
 /**
  * ReportManagement Page
@@ -19,6 +32,9 @@ export default function ReportManagement() {
   const [reports, setReports] = useState([])
   const [allRawReports, setAllRawReports] = useState([])
   const [adminList, setAdminList] = useState([])
+  const [clinicalReviewers, setClinicalReviewers] = useState([])
+  const [routingRules, setRoutingRules] = useState(DEFAULT_ROUTING_RULES)
+  const clinicalCacheRef = useRef({})
   const [pagination, setPagination] = useState({ page: 0, totalPages: 1, totalItems: 0, size: 10 })
   const [filters, setFilters] = useState({
     search: '',
@@ -124,6 +140,60 @@ export default function ReportManagement() {
     return map
   }, [effectiveAdminList])
 
+  const userMap = useMemo(() => {
+    const map = { ...adminMap }
+    clinicalReviewers.forEach((rev) => {
+      ;[rev?.user_id, rev?.id, rev?.users?.id, rev?._id].forEach((candidateId) => {
+        if (candidateId) map[String(candidateId)] = rev
+      })
+    })
+    return map
+  }, [adminMap, clinicalReviewers])
+
+  // Tải danh sách dược sĩ để bảng hiển thị tên kiểm duyệt viên đầy đủ
+  useEffect(() => {
+    let mounted = true
+    const loadReviewers = async () => {
+      try {
+        const res = await getPharmacists({ size: 200 }).catch(() => null)
+        const raw = Array.isArray(res)
+          ? res
+          : res?.items || res?.content || res?.pharmacists || res?.data || []
+        const allList = Array.isArray(raw) && raw.length > 0 ? raw : await getClinicalReviewers()
+        if (mounted && Array.isArray(allList)) {
+          setClinicalReviewers(allList)
+        }
+      } catch (err) {
+        console.warn('[ReportManagement] Không thể tải danh sách kiểm duyệt viên:', err)
+      }
+    }
+    loadReviewers()
+    return () => {
+      mounted = false
+    }
+  }, [])
+
+  // Tải bảng quy tắc định tuyến đang áp dụng khi vào trang
+  useEffect(() => {
+    let mounted = true
+    const loadRules = async () => {
+      try {
+        const res = await getReportRoutingRules()
+        if (!mounted) return
+        const raw = res?.rules || res?.data?.rules || res?.data || (Array.isArray(res) ? res : null)
+        if (Array.isArray(raw) && raw.length > 0) {
+          setRoutingRules(raw)
+        }
+      } catch (err) {
+        console.warn('[ReportManagement] Dùng quy tắc định tuyến mặc định:', err)
+      }
+    }
+    loadRules()
+    return () => {
+      mounted = false
+    }
+  }, [])
+
   // Auto dismiss toast sau 4 giây
   useEffect(() => {
     if (!toast) return
@@ -132,13 +202,22 @@ export default function ReportManagement() {
   }, [toast])
 
   const fetchReports = useCallback(
-    async (currentPage = pagination.page, currentFilters = filters) => {
+    async (
+      currentPage = pagination.page,
+      currentFilters = filters,
+      rulesOverride = routingRules
+    ) => {
       setLoading(true)
       setError(null)
       try {
+        const activeRules =
+          Array.isArray(rulesOverride) && rulesOverride.length > 0
+            ? rulesOverride
+            : routingRules
+        const pageSize = pagination.size || 10
         const params = {
-          page: currentPage + 1,
-          size: pagination.size || 10,
+          page: 1,
+          size: 100,
           search: currentFilters.search?.trim() || undefined,
           status:
             currentFilters.status !== 'ALL' && currentFilters.status !== 'PENDING'
@@ -155,12 +234,25 @@ export default function ReportManagement() {
           : res?.reports || res?.content || res?.items || res?.data || []
         const rawList = Array.isArray(rawItems) ? rawItems : []
 
-        // Tự động phân luồng (định tuyến) vào queue và gán priority theo đúng bảng quy tắc định tuyến
-        const enrichedList = rawList.map((r) => ({
-          ...r,
-          queue: resolveReportQueue(r),
-          priority: resolveReportPriority(r),
-        }))
+        // Kiểm tra & phân luồng toàn bộ danh sách theo bảng quy tắc định tuyến hiện hành
+        const enrichedList = sortReportsForQueue(
+          rawList.map((r) => {
+            const reportKey = String(r?.id || r?._id || r?.reference || '')
+            const serverAssessment = extractClinicalAssessment(r)
+            if (serverAssessment && reportKey) {
+              delete clinicalCacheRef.current[reportKey]
+            }
+            const cachedAssessment = reportKey ? clinicalCacheRef.current[reportKey] : undefined
+            const shouldMergeCached = !serverAssessment && cachedAssessment
+            return {
+              ...r,
+              ...(shouldMergeCached ? { clinical_assessment: cachedAssessment } : {}),
+              queue: resolveReportQueue(r, activeRules),
+              priority: resolveReportPriority(r, activeRules),
+            }
+          }),
+          activeRules
+        )
 
         // Lọc theo hàng chờ (Queue) nếu có chọn tab
         let filtered = enrichedList
@@ -178,17 +270,17 @@ export default function ReportManagement() {
           filtered = filtered.filter((r) => r?.status !== 'RESOLVED')
         }
 
-        const totalItems =
-          currentFilters.queue !== 'ALL' || currentFilters.priority !== 'ALL'
-            ? filtered.length
-            : Number(res?.total_items ?? res?.totalElements ?? res?.total ?? filtered.length) || 0
-        const totalPages = Math.max(1, Math.ceil(totalItems / (pagination.size || 10)))
+        const sortedFiltered = sortReportsForQueue(filtered, activeRules)
+        const totalItems = sortedFiltered.length
+        const totalPages = Math.max(1, Math.ceil(totalItems / pageSize))
+        const safePage = Math.min(Math.max(0, currentPage), totalPages - 1)
+        const pageItems = sortedFiltered.slice(safePage * pageSize, (safePage + 1) * pageSize)
 
-        setReports(filtered)
+        setReports(pageItems)
         setAllRawReports(enrichedList)
         setPagination((prev) => ({
           ...prev,
-          page: currentPage,
+          page: safePage,
           totalItems,
           totalPages,
         }))
@@ -202,12 +294,12 @@ export default function ReportManagement() {
         setLoading(false)
       }
     },
-    [pagination.size, pagination.page, filters]
+    [pagination.size, pagination.page, filters, routingRules]
   )
 
   useEffect(() => {
-    fetchReports(0, filters)
-  }, [filters])
+    fetchReports(0, filters, routingRules)
+  }, [filters, routingRules])
 
   const handleFilterChange = (newFilters) => {
     setFilters(newFilters)
@@ -222,13 +314,24 @@ export default function ReportManagement() {
   const handleReportUpdated = (updatedReport, message) => {
     if (message) setToast(message)
 
-    setReports((prev) =>
-      prev.map((r) => {
-        const idA = r.id || r._id || r.reference
-        const idB = updatedReport.id || updatedReport._id || updatedReport.reference
-        return idA === idB ? { ...r, ...updatedReport } : r
-      })
-    )
+    const idB = String(updatedReport?.id || updatedReport?._id || updatedReport?.reference || '')
+    if (idB) {
+      if ('clinical_assessment' in (updatedReport || {})) {
+        if (updatedReport.clinical_assessment) {
+          clinicalCacheRef.current[idB] = updatedReport.clinical_assessment
+        } else {
+          delete clinicalCacheRef.current[idB]
+        }
+      }
+    }
+
+    const patchRow = (r) => {
+      const idA = String(r.id || r._id || r.reference || '')
+      return idA && idA === idB ? { ...r, ...updatedReport } : r
+    }
+
+    setReports((prev) => prev.map(patchRow))
+    setAllRawReports((prev) => prev.map(patchRow))
 
     fetchReports(pagination.page, filters)
   }
@@ -266,14 +369,14 @@ export default function ReportManagement() {
       safety: list.filter(
         (r) =>
           r?.status !== 'RESOLVED' &&
-          (String(r?.queue || '').toUpperCase() === 'SAFETY' || String(r?.category || '').toUpperCase() === 'SAFETY')
+          r?.status !== 'DISMISSED' &&
+          String(r?.queue || '').toUpperCase() === 'SAFETY'
       ).length,
       high_priority: list.filter(
         (r) =>
           r?.status !== 'RESOLVED' &&
-          (String(r?.priority || '').toUpperCase() === 'HIGH' ||
-            String(r?.queue || '').toUpperCase() === 'SAFETY' ||
-            String(r?.category || '').toUpperCase() === 'SAFETY')
+          r?.status !== 'DISMISSED' &&
+          String(r?.priority || '').toUpperCase() === 'HIGH'
       ).length,
     }
   }, [allRawReports, reports])
@@ -300,7 +403,10 @@ export default function ReportManagement() {
           <button
             type="button"
             className="btn secondary"
-            onClick={() => fetchReports(pagination.page, filters)}
+            onClick={() => {
+              clinicalCacheRef.current = {}
+              fetchReports(pagination.page, filters)
+            }}
             disabled={loading}
             title="Tải lại dữ liệu"
           >
@@ -362,6 +468,8 @@ export default function ReportManagement() {
         claimingId={claimingId}
         adminList={adminList}
         adminMap={adminMap}
+        userMap={userMap}
+        routingRules={routingRules}
       />
 
       {/* ── MODAL CHI TIẾT & XỬ LÝ (CHIA TAB & PHÂN LUỒNG) ── */}
@@ -372,15 +480,45 @@ export default function ReportManagement() {
         onUpdated={handleReportUpdated}
         adminList={adminList}
         adminMap={adminMap}
+        userMap={userMap}
+        routingRules={routingRules}
       />
 
       {/* ── MODAL CẤU HÌNH QUY TẮC ĐỊNH TUYẾN ── */}
       <RoutingRulesModal
         open={openRoutingRules}
         onClose={() => setOpenRoutingRules(false)}
-        onSuccess={() => {
-          setToast('Đã lưu cấu hình quy tắc định tuyến thành công.')
-          fetchReports(pagination.page, filters)
+        onSuccess={(updatedRules, savedRes) => {
+          const nextRules =
+            Array.isArray(updatedRules) && updatedRules.length > 0
+              ? updatedRules
+              : routingRules
+          const localChangedCount = allRawReports.filter((r) => {
+            const st = String(r?.status || '').toUpperCase().trim()
+            if (st === 'RESOLVED' || st === 'DISMISSED') return false
+            const nextQueue = resolveReportQueue(r, nextRules)
+            const nextPriority = resolveReportPriority(r, nextRules)
+            return nextQueue !== r.queue || nextPriority !== r.priority
+          }).length
+          const backendCount =
+            savedRes?.rerouted_count ??
+            savedRes?.reroutedCount ??
+            savedRes?.updated_reports_count ??
+            savedRes?.data?.rerouted_count ??
+            null
+          const finalCount = backendCount ?? localChangedCount
+
+          setPagination((prev) => ({ ...prev, page: 0 }))
+          setToast(
+            finalCount > 0
+              ? `Đã lưu quy tắc định tuyến, kiểm tra lại toàn bộ hàng chờ và cập nhật ${finalCount} khiếu nại.`
+              : 'Đã lưu quy tắc định tuyến và kiểm tra, sắp xếp lại toàn bộ hàng chờ.'
+          )
+          if (nextRules !== routingRules) {
+            setRoutingRules(nextRules)
+          } else {
+            fetchReports(0, filters, nextRules)
+          }
         }}
       />
     </>

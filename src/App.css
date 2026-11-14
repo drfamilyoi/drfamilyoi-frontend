@@ -53,18 +53,15 @@ button {
    Broadcast Push Notification System
 ────────────────────────────────────────── */
 .broadcast-page {
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
     padding-bottom: 40px;
 }
 
 .broadcast-tab-nav {
     display: flex;
     background: #eef2ed;
-    padding: 4px;
-    border-radius: var(--radius-pill);
-    gap: 4px;
+    padding: 3px;
+    border-radius: 8px;
+    gap: 3px;
     width: fit-content;
 }
 
@@ -72,8 +69,8 @@ button {
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    padding: 8px 18px;
-    border-radius: var(--radius-pill);
+    padding: 7px 16px;
+    border-radius: 6px;
     border: none;
     background: transparent;
     font-size: 14px;
@@ -132,8 +129,9 @@ button {
 }
 
 .compose-card-head h2 {
-    font-family: var(--serif);
-    font-size: 20px;
+    font-family: var(--font-main);
+    font-size: 18px;
+    font-weight: 600;
     color: var(--forest);
     margin: 0 0 4px;
 }
@@ -376,15 +374,16 @@ button {
 }
 
 .header-title-wrap .section-title {
-    font-family: var(--serif);
+    font-family: var(--font-main);
     font-size: 16px;
+    font-weight: 600;
     margin: 0;
     color: var(--forest);
 }
 
 .recipient-stat-panel .section-title {
-    font-family: var(--serif);
-    font-size: 20px;
+    font-family: var(--font-main);
+    font-size: 18px;
     font-weight: 600;
     margin: 0 0 4px;
     color: var(--forest);
@@ -1286,6 +1285,7 @@ button {
 .status-pill.positive { background: #dcfce7; color: #166534; }
 .status-pill.danger { background: #fee2e2; color: #991b1b; }
 .status-pill.warn { background: #fef3c7; color: #92400e; }
+.status-pill.info { background: #e0f2fe; color: #0369a1; }
 .status-pill.neutral { background: #f1f5f9; color: #475569; }
 
 .mini-progress-cell {
@@ -2501,6 +2501,18 @@ tbody tr:hover {
 
 .status.warning i {
     background: #b58a2d
+}
+
+.status.info {
+    color: #0369a1
+}
+
+.status.info i {
+    background: #0284c7
+}
+
+.status.neutral {
+    color: var(--muted)
 }
 
 .link {
@@ -5033,6 +5045,10 @@ textarea:focus-visible {
 
 .ud-state.neutral::before {
     background: #8a9289;
+}
+
+.ph-detail-modal .ud-state::before {
+    display: none;
 }
 
 .ud-id {
