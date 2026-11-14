@@ -23,7 +23,13 @@ import {
   UserX,
   X,
 } from 'lucide-react'
-import { getFeeChangeRequests, getPharmacistApplications, getPharmacistDetail, vndText } from '../../services/api'
+import {
+  getFeeChangeRequests,
+  getPharmacistApplications,
+  getPharmacistDetail,
+  setPharmacistYearsExperience,
+  vndText,
+} from '../../services/api'
 import { getDocumentSignedUrl } from '../pharmacist/approvalUtils'
 import PharmacistFlagPanel from './PharmacistFlagModal'
 
@@ -100,6 +106,75 @@ function Row({ label, children, isMono = false }) {
  * PharmacistDetailModal component
  * Thiết kế thống nhất đồng bộ với UserDetailModal & UserGeneralTab
  */
+/**
+ * Thâm niên (DFOI-328 mục 9): chỉ Admin sửa (082 `admin_set_years_experience`, 0–80 năm).
+ * Từ 086 chỉ hiện trên hồ sơ, không quyết định giá.
+ */
+function YearsEditor({ pharmacistId, years }) {
+  const [value, setValue] = useState(years)
+  const [draft, setDraft] = useState('')
+  const [editing, setEditing] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+  const n = Number(draft)
+  const ok = draft !== '' && Number.isInteger(n) && n >= 0 && n <= 80
+
+  const save = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      await setPharmacistYearsExperience(pharmacistId, n)
+      setValue(n)
+      setEditing(false)
+    } catch (e) {
+      setError(e.message || 'Lưu không thành công.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (!editing) {
+    return (
+      <span>
+        {value > 0 ? `${value} năm kinh nghiệm` : 'Dược sĩ mới tốt nghiệp'}{' '}
+        <button
+          type="button"
+          className="link green"
+          style={{ fontSize: 12, marginLeft: 8 }}
+          onClick={() => {
+            setDraft(String(value))
+            setEditing(true)
+          }}
+        >
+          Sửa
+        </button>
+      </span>
+    )
+  }
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+      <input
+        type="number"
+        min="0"
+        max="80"
+        step="1"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        style={{ width: 72 }}
+        aria-label="Số năm kinh nghiệm"
+      />
+      năm
+      <button type="button" className="btn" style={{ padding: '4px 10px', fontSize: 12 }} disabled={!ok || busy} onClick={save}>
+        {busy ? 'Đang lưu…' : 'Lưu'}
+      </button>
+      <button type="button" className="btn secondary" style={{ padding: '4px 10px', fontSize: 12 }} disabled={busy} onClick={() => setEditing(false)}>
+        Huỷ
+      </button>
+      {error && <small className="red-text">{error}</small>}
+    </span>
+  )
+}
+
 export default function PharmacistDetailModal({
   open,
   pharmacist,
@@ -1679,7 +1754,7 @@ export default function PharmacistDetailModal({
                     <dl className="ud-list">
                       <Row label="Nơi công tác">{workplace}</Row>
                       <Row label="Thâm niên">
-                        {expYears > 0 ? `${expYears} năm kinh nghiệm` : 'Dược sĩ mới tốt nghiệp'}
+                        <YearsEditor key={`${pharmacistId}-${expYears}`} pharmacistId={pharmacistId} years={expYears} />
                       </Row>
                       <Row label="Danh mục chuyên môn">
                         {specialties.length > 0 ? (

@@ -701,6 +701,7 @@ export default function ReportDetailModal({
 
   // Form states
   const [newStatus, setNewStatus] = useState('OPEN')
+  const [refund, setRefund] = useState(false)
   const [adminNotes, setAdminNotes] = useState('')
 
   // Inline panel states (Reassign, Reclassify & Assign Clinical Reviewer)
@@ -858,6 +859,9 @@ export default function ReportDetailModal({
     consultation?.pharmacist?.flagged ||
     consultation?.pharmacist_flagged
   )
+
+  // DFOI-308 AC7 / 328 mục 4: giải quyết kèm hoàn tiền chỉ khi khiếu nại gắn phiên và đang chọn RESOLVED.
+  const canRefund = Boolean(data.session_id || consultation?.id) && newStatus === 'RESOLVED'
 
   const attachments = Array.isArray(data.attachments) ? data.attachments : []
   const payments = Array.isArray(data.related_payments)
@@ -1229,6 +1233,7 @@ export default function ReportDetailModal({
         status: newStatus,
         adminNotes: adminNotes.trim(),
         admin_notes: adminNotes.trim(),
+        refund: canRefund && refund,
       }
       const res = await updateAdminReport(reportId, payload)
       const updatedData = res?.data || res?.report || res || { ...data, ...payload }
@@ -1236,7 +1241,9 @@ export default function ReportDetailModal({
       if (onUpdated) {
         onUpdated(
           updatedData,
-          `Đã cập nhật khiếu nại sang trạng thái "${STATUSES[newStatus]?.label || newStatus}".`
+          payload.refund
+            ? 'Đã giải quyết khiếu nại và tạo lệnh hoàn tiền phiên tư vấn.'
+            : `Đã cập nhật khiếu nại sang trạng thái "${STATUSES[newStatus]?.label || newStatus}".`
         )
       }
       onClose()
@@ -1969,6 +1976,12 @@ export default function ReportDetailModal({
                       </button>
                     ))}
                   </div>
+                  {canRefund && (
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10, fontSize: 12.5 }}>
+                      <input type="checkbox" checked={refund} onChange={(e) => setRefund(e.target.checked)} />
+                      Hoàn tiền phiên tư vấn cho người khiếu nại (hoàn toàn bộ, không huỷ được)
+                    </label>
+                  )}
                 </div>
 
                 <div style={{ marginBottom: 12 }}>

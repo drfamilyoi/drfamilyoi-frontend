@@ -5,6 +5,8 @@ import {
   getStatusMeta,
   getAppWorkplace,
   initials,
+  countMissingDocs,
+  getPrecheckMeta,
 } from './approvalUtils'
 
 export default function ApprovalQueue({
@@ -15,6 +17,8 @@ export default function ApprovalQueue({
   onSelect,
   search,
   onSearchChange,
+  readyOnly,
+  onReadyOnlyChange,
 }) {
   return (
     <aside className="pa-queue">
@@ -28,6 +32,10 @@ export default function ApprovalQueue({
             onChange={(e) => onSearchChange(e.target.value)}
           />
         </div>
+        <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12, marginTop: 6 }}>
+          <input type="checkbox" checked={readyOnly} onChange={(e) => onReadyOnlyChange(e.target.checked)} />
+          Chỉ hồ sơ sẵn sàng duyệt
+        </label>
       </div>
 
       <div className="pa-queue-list">
@@ -65,6 +73,16 @@ export default function ApprovalQueue({
                     {name}
                   </span>
                   <small>{workplace !== '—' ? workplace : 'Dược sĩ tự do'}</small>
+                  {app.status === 'PENDING' && (
+                    <small style={{ display: 'block' }}>
+                      <span className={`status ${getPrecheckMeta(app.precheck_status).cls}`} style={{ fontSize: 10 }}>
+                        <i aria-hidden="true"></i> {getPrecheckMeta(app.precheck_status).label}
+                      </span>
+                      {countMissingDocs(app) > 0 && (
+                        <span style={{ color: 'var(--red)', marginLeft: 6 }}>Thiếu {countMissingDocs(app)} tệp</span>
+                      )}
+                    </small>
+                  )}
                 </div>
                 <div className="pa-queue-meta-col">
                   <span className={`status ${m.cls}`} style={{ fontSize: 10 }}>
