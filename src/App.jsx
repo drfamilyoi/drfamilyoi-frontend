@@ -42,6 +42,7 @@ import ConsultationPricing from './pages/ConsultationPricing'
 import ReportManagement from './pages/ReportManagement'
 import DrugManagement from './pages/DrugManagement'
 import BroadcastNotification from './pages/BroadcastNotification'
+import InviteLanding from './pages/InviteLanding'
 
 // ── Cấu hình danh mục điều hướng ────────────────────────────────
 const navGroups = [
@@ -264,6 +265,7 @@ export default function App() {
   return (
     <BrowserRouter>
       <Routes>
+        <Route path="/invite/:token" element={<InviteLanding />} />
         <Route
           path="/login"
           element={
