@@ -99,6 +99,26 @@ export function sanitizeApiErrorMessage(err) {
     status === 404 ||
     (!isHtml && /status code 404|Not Found/i.test(rawMsg))
   ) {
+    const trimmed = typeof rawMsg === 'string' ? rawMsg.trim() : ''
+    const isGenericNotFound =
+      !trimmed ||
+      isHtml ||
+      /^Not Found$/i.test(trimmed) ||
+      /Request failed with status code 404/i.test(trimmed) ||
+      /No static resource|No handler found/i.test(trimmed)
+    if (!isGenericNotFound) {
+      return trimmed
+    }
+    const method = String(err?.config?.method || '').toUpperCase()
+    const url = String(err?.config?.url || '')
+    if (
+      method !== 'GET' ||
+      url.includes('assign-reviewer') ||
+      url.includes('reassign') ||
+      url.includes('reclassify')
+    ) {
+      return 'Endpoint API chưa tồn tại hoặc chưa được cập nhật trên tiến trình backend đang chạy (404 Not Found). Vui lòng Khởi động lại (Restart / Rerun) tiến trình Spring Boot Backend.'
+    }
     return 'Không tìm thấy dữ liệu yêu cầu.'
   }
 
@@ -350,6 +370,56 @@ export const unassignAdminReport = (id) => api.post(`/admin/reports/${id}/unassi
 export const reassignAdminReport = (id, assigneeId) =>
   api.post(`/admin/reports/${id}/reassign`, { assigneeId })
 
+export const assignReportReviewer = (id, reviewerId) =>
+  api.post(`/admin/reports/${id}/assign-reviewer`, {
+    reviewerId,
+    reviewer_id: reviewerId,
+  })
+
+export const unassignReportReviewer = (id) =>
+  api.post(`/admin/reports/${id}/unassign-reviewer`)
+
+export const getClinicalReviewers = async () => {
+  const res = await getPharmacists({
+    is_clinical_reviewer: true,
+    suspended: false,
+    size: 100,
+  })
+  const raw = Array.isArray(res)
+    ? res
+    : res?.items || res?.content || res?.pharmacists || res?.data || []
+  const list = Array.isArray(raw) ? raw : []
+  return list
+    .filter((p) => {
+      const isReviewer = p?.is_clinical_reviewer ?? p?.isClinicalReviewer
+      const isSuspended = Boolean(p?.suspended)
+      return Boolean(isReviewer) && !isSuspended
+    })
+    .map((p) => {
+      const userObj = p?.users || p?.user || {}
+      const resolvedId = p?.user_id || p?.id || userObj?.id || p?._id || ''
+      const resolvedName =
+        userObj?.full_name ||
+        userObj?.fullName ||
+        p?.full_name ||
+        p?.fullName ||
+        p?.name ||
+        ''
+      const resolvedEmail = userObj?.email || p?.email || ''
+      const resolvedPhone =
+        userObj?.phone || userObj?.phone_number || p?.phone || p?.phone_number || ''
+      return {
+        ...p,
+        id: resolvedId || p?.id,
+        user_id: p?.user_id || userObj?.id || p?.id,
+        full_name: resolvedName,
+        email: resolvedEmail,
+        phone: resolvedPhone,
+        avatar_url: userObj?.avatar_url || p?.avatar_url || p?.avatar || p?.photo_url || '',
+      }
+    })
+}
+
 export const reclassifyAdminReport = (id, { category, reason }) =>
   api.post(`/admin/reports/${id}/reclassify`, {
     category,
@@ -506,19 +576,37 @@ export const getBroadcastPreview = (audience = 'ALL', options = {}) =>
     signal: options.signal,
   })
 
-export const createBroadcast = (payload = {}, options = {}) =>
-  api.post(
-    '/admin/broadcasts',
+export const createBroadcast = (payload = {}, options = {}) => {
+  const body = {
+    title: String(payload.title || '').trim(),
+    body: String(payload.body || '').trim(),
+    audience: payload.audience,
+  }
+  if (payload.scheduled_at) {
+    body.scheduled_at = payload.scheduled_at
+  }
+  return api.post('/admin/broadcasts', body, {
+    timeout: 90000, // Gửi đồng bộ FCM tới nhiều thiết bị có thể mất tới 90s
+    signal: options.signal,
+  })
+}
+
+export const updateBroadcast = (id, payload = {}, options = {}) =>
+  api.put(
+    `/admin/broadcasts/${id}`,
     {
       title: String(payload.title || '').trim(),
       body: String(payload.body || '').trim(),
       audience: payload.audience,
+      scheduled_at: payload.scheduled_at,
     },
     {
-      timeout: 90000, // Gửi đồng bộ FCM tới nhiều thiết bị có thể mất tới 90s
       signal: options.signal,
     }
   )
+
+export const cancelBroadcast = (id, options = {}) =>
+  api.post(`/admin/broadcasts/${id}/cancel`, {}, { signal: options.signal })
 
 export const getBroadcasts = (params = {}) =>
   api.get('/admin/broadcasts', {

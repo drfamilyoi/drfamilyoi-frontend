@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
-import { RefreshCw, Send, X } from 'lucide-react'
-import { AUDIENCE_MAP } from './broadcastUtils'
+import { Clock, Info, RefreshCw, Send, X } from 'lucide-react'
+import { AUDIENCE_MAP, formatVnDateTime } from './broadcastUtils'
 
 /**
  * BroadcastConfirmDialog
@@ -9,6 +9,8 @@ import { AUDIENCE_MAP } from './broadcastUtils'
 export default function BroadcastConfirmDialog({
   open = false,
   formValues = {},
+  sendMode = 'now',
+  scheduledAtIso = null,
   previewData = null,
   previewLoading = false,
   submitting = false,
@@ -35,7 +37,8 @@ export default function BroadcastConfirmDialog({
   const withToken = Number(previewData?.with_token ?? 0)
   const withoutToken = Number(previewData?.without_token ?? 0)
   const isTargetAll = formValues.audience === 'ALL'
-  const isSendDisabled = submitting || (isTargetAll && !confirmSafetyCheck) || withToken === 0
+  const isSchedule = sendMode === 'schedule'
+  const isSendDisabled = submitting || (isTargetAll && !confirmSafetyCheck)
 
   return (
     <div
@@ -61,9 +64,10 @@ export default function BroadcastConfirmDialog({
         style={{
           position: 'relative',
           background: '#fff',
-          borderRadius: 24,
+          borderRadius: 12,
           border: '1px solid var(--line)',
-          width: 'min(540px, 100%)',
+          borderTop: '4px solid var(--forest)',
+          width: 'min(520px, 100%)',
           maxHeight: '90vh',
           display: 'flex',
           flexDirection: 'column',
@@ -77,7 +81,7 @@ export default function BroadcastConfirmDialog({
         {/* Header chuẩn dự án */}
         <div
           style={{
-            padding: '15px 22px',
+            padding: '14px 20px',
             borderBottom: '1px solid var(--line)',
             display: 'flex',
             alignItems: 'center',
@@ -87,14 +91,13 @@ export default function BroadcastConfirmDialog({
           <h2
             id="confirm-dialog-title"
             style={{
-              fontFamily: 'var(--serif)',
-              fontSize: 18,
+              fontSize: 16,
               fontWeight: 600,
               color: 'var(--forest)',
               margin: 0,
             }}
           >
-            Xác nhận gửi thông báo
+            {isSchedule ? 'Xác nhận lên lịch gửi thông báo' : 'Xác nhận gửi thông báo'}
           </h2>
 
           <button
@@ -125,7 +128,15 @@ export default function BroadcastConfirmDialog({
                 <dd style={{ fontWeight: 600 }}>{audienceMeta.fullLabel}</dd>
               </div>
               <div className="ud-row">
-                <dt>Thiết bị sẽ nhận</dt>
+                <dt style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <span>Thiết bị đăng ký thông báo</span>
+                  <span
+                    title="Số lượng người dùng có thiết bị đăng ký nhận thông báo đẩy. Người dùng chưa đăng ký thiết bị vẫn nhận được thông báo trong hộp thông báo trên ứng dụng."
+                    style={{ display: 'inline-flex', color: 'var(--muted)', cursor: 'help' }}
+                  >
+                    <Info style={{ width: 13, height: 13 }} />
+                  </span>
+                </dt>
                 <dd>
                   {previewLoading ? (
                     <span style={{ color: 'var(--muted)', fontSize: 13 }}>
@@ -138,11 +149,19 @@ export default function BroadcastConfirmDialog({
                   )}
                 </dd>
               </div>
+              {isSchedule && (
+                <div className="ud-row">
+                  <dt>Thời gian gửi</dt>
+                  <dd style={{ fontWeight: 600, color: 'var(--forest)' }}>
+                    {formatVnDateTime(scheduledAtIso)}
+                  </dd>
+                </div>
+              )}
               {withoutToken > 0 && !previewLoading && (
                 <div className="ud-row">
-                  <dt>Tài khoản bỏ qua</dt>
+                  <dt>Chưa đăng ký thiết bị</dt>
                   <dd style={{ color: 'var(--muted)' }}>
-                    {withoutToken.toLocaleString('vi-VN')} (chưa đăng ký thiết bị)
+                    {withoutToken.toLocaleString('vi-VN')} (vẫn nhận trong hộp thông báo ứng dụng)
                   </dd>
                 </div>
               )}
@@ -192,7 +211,9 @@ export default function BroadcastConfirmDialog({
               lineHeight: 1.5,
             }}
           >
-            Lưu ý: Thông báo đẩy sẽ được phát trực tiếp đến thiết bị người dùng ngay sau khi xác nhận và không thể thu hồi.
+            {isSchedule
+              ? 'Lưu ý: Danh sách người nhận thực tế sẽ được lấy tại thời điểm gửi. Bạn vẫn có thể chỉnh sửa hoặc huỷ lịch trước khi chiến dịch bắt đầu gửi.'
+              : 'Lưu ý: Thông báo sẽ được phát đến các thiết bị đã đăng ký và hộp thông báo trên app của tất cả người dùng thuộc đối tượng ngay sau khi xác nhận.'}
           </p>
 
           {isTargetAll && (
@@ -222,21 +243,6 @@ export default function BroadcastConfirmDialog({
                 Tôi xác nhận gửi thông báo này tới <strong>tất cả người dùng</strong> đang hoạt động trên hệ thống.
               </span>
             </label>
-          )}
-
-          {withToken === 0 && !previewLoading && (
-            <div
-              role="alert"
-              style={{
-                padding: '10px 14px',
-                background: 'var(--redp)',
-                color: 'var(--red)',
-                borderRadius: 6,
-                fontSize: 13,
-              }}
-            >
-              Nhóm đối tượng này hiện chưa có thiết bị nào đăng ký nhận thông báo.
-            </div>
           )}
         </div>
 
@@ -268,12 +274,20 @@ export default function BroadcastConfirmDialog({
             {submitting ? (
               <>
                 <RefreshCw className="spin-icon" style={{ width: 15, height: 15 }} />
-                <span>Đang gửi ({withToken.toLocaleString('vi-VN')} thiết bị)…</span>
+                <span>
+                  {isSchedule
+                    ? 'Đang lên lịch…'
+                    : `Đang gửi (${totalTargets.toLocaleString('vi-VN')} người dùng)…`}
+                </span>
               </>
             ) : (
               <>
-                <Send style={{ width: 15, height: 15 }} />
-                <span>Xác nhận gửi</span>
+                {isSchedule ? (
+                  <Clock style={{ width: 15, height: 15 }} />
+                ) : (
+                  <Send style={{ width: 15, height: 15 }} />
+                )}
+                <span>{isSchedule ? 'Lên lịch gửi' : 'Xác nhận gửi'}</span>
               </>
             )}
           </button>

@@ -804,7 +804,7 @@ export default function PharmacistDetailModal({
         onClick={onClose}
       >
         <div
-          className="modal"
+          className="modal ph-detail-modal"
           style={{
             position: 'relative',
             background: '#fff',
@@ -1703,7 +1703,7 @@ export default function PharmacistDetailModal({
                           }}
                         >
                           {p.flagStatus === 'FLAGGED' ? (
-                            <span className="ud-state warn" style={{ color: '#b45309' }}>
+                            <span className="ud-state warn">
                               Cần chú ý ({p.upheldCount30d ?? 0} khiếu nại / 30 ngày)
                             </span>
                           ) : p.flagStatus === 'DISMISSED' ? (

@@ -1,27 +1,34 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import {
   Send,
+  Clock,
   RotateCcw,
   History,
   PenSquare,
-  AlertCircle,
   RefreshCw,
+  X,
 } from 'lucide-react'
 import {
   getBroadcastPreview,
   createBroadcast,
+  cancelBroadcast,
   getBroadcasts,
 } from '../services/api'
-import { AUDIENCE_OPTIONS } from '../components/broadcast/broadcastUtils'
+import {
+  extractApiErrorMessage,
+  formatVnDateTime,
+  getDefaultVnScheduleLocalValue,
+  validateBroadcastForm,
+  vnDateTimeLocalToIso,
+} from '../components/broadcast/broadcastUtils'
 import AudienceStatPreview from '../components/broadcast/AudienceStatPreview'
 import DeviceNotificationPreview from '../components/broadcast/DeviceNotificationPreview'
+import BroadcastFormFields from '../components/broadcast/BroadcastFormFields'
 import BroadcastConfirmDialog from '../components/broadcast/BroadcastConfirmDialog'
+import BroadcastEditModal from '../components/broadcast/BroadcastEditModal'
 import BroadcastResultView from '../components/broadcast/BroadcastResultView'
 import BroadcastHistoryTable from '../components/broadcast/BroadcastHistoryTable'
 import BroadcastDetailDrawer from '../components/broadcast/BroadcastDetailDrawer'
-
-const TITLE_MAX = 100
-const BODY_MAX = 500
 
 /**
  * BroadcastNotification Page
@@ -34,6 +41,8 @@ export default function BroadcastNotification() {
   const [audience, setAudience] = useState('')
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
+  const [sendMode, setSendMode] = useState('now') // 'now' | 'schedule'
+  const [scheduledAtLocal, setScheduledAtLocal] = useState(() => getDefaultVnScheduleLocalValue())
   const [previewMode, setPreviewMode] = useState('lockscreen') // 'lockscreen' | 'headsup'
 
   // Errors inline
@@ -64,9 +73,12 @@ export default function BroadcastNotification() {
     totalPages: 1,
   })
 
-  // Drawer detail state (API 4)
+  // Drawer detail & edit/cancel states
   const [selectedBroadcastId, setSelectedBroadcastId] = useState(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
+  const [editingBroadcast, setEditingBroadcast] = useState(null)
+  const [cancelTarget, setCancelTarget] = useState(null)
+  const [cancelling, setCancelling] = useState(false)
 
   // Auto-dismiss toast
   useEffect(() => {
@@ -146,28 +158,17 @@ export default function BroadcastNotification() {
     }
   }, [audience])
 
-  // Validate form client-side
+  // Validate form client-side (shared with BroadcastEditModal)
   const validateForm = () => {
-    const errors = {}
-    if (!audience) {
-      errors.audience = 'Vui lòng chọn đối tượng nhận thông báo.'
-    }
-    const trimmedTitle = title.trim()
-    if (!trimmedTitle) {
-      errors.title = 'Vui lòng nhập tiêu đề thông báo.'
-    } else if (trimmedTitle.length > TITLE_MAX) {
-      errors.title = `Tiêu đề không được vượt quá ${TITLE_MAX} ký tự.`
-    }
-
-    const trimmedBody = body.trim()
-    if (!trimmedBody) {
-      errors.body = 'Vui lòng nhập nội dung thông báo.'
-    } else if (trimmedBody.length > BODY_MAX) {
-      errors.body = `Nội dung không được vượt quá ${BODY_MAX} ký tự.`
-    }
-
-    setFieldErrors(errors)
-    return Object.keys(errors).length === 0
+    const result = validateBroadcastForm({
+      title,
+      body,
+      audience,
+      sendMode,
+      scheduledAtLocal,
+    })
+    setFieldErrors(result.errors)
+    return result.valid
   }
 
   // Handle open confirm modal
@@ -175,22 +176,13 @@ export default function BroadcastNotification() {
     setGlobalError(null)
     if (!validateForm()) return
 
-    // Kiểm tra có thiết bị nhận hay không
-    if (previewData && Number(previewData.with_token) === 0) {
-      setFieldErrors((prev) => ({
-        ...prev,
-        audience: 'Nhóm người nhận hiện tại chưa có thiết bị nào đăng ký nhận thông báo (0 token).',
-      }))
-      return
-    }
-
     // Refresh preview một lần nữa ngay trước khi mở dialog xác nhận để có số liệu mới nhất
     setConfirmModalOpen(true)
     setConfirmSafetyCheck(false)
     fetchAudiencePreview(audience)
   }
 
-  // Handle Send Broadcast (API 2)
+  // Handle Send / Schedule Broadcast (API 2)
   const handleConfirmSend = async () => {
     setSending(true)
     setGlobalError(null)
@@ -202,33 +194,39 @@ export default function BroadcastNotification() {
         audience,
       }
 
+      if (sendMode === 'schedule') {
+        payload.scheduled_at = vnDateTimeLocalToIso(scheduledAtLocal)
+      }
+
       const res = await createBroadcast(payload)
       setConfirmModalOpen(false)
       setSendResult(res)
-      setToast('Đã phát thông báo thành công đến hệ thống người dùng!')
+      setToast(
+        sendMode === 'schedule'
+          ? 'Đã lên lịch gửi thông báo thành công!'
+          : 'Đã phát thông báo thành công đến hệ thống người dùng!'
+      )
 
       // Cập nhật lại danh sách lịch sử ngầm ở nền
       fetchHistory(1)
     } catch (err) {
       console.error('[BroadcastNotification] send error:', err)
       const status = err.status || err.response?.status
-      let errorMsg = 'Có lỗi xảy ra khi phát thông báo. Vui lòng kiểm tra lại.'
+      let errorMsg = extractApiErrorMessage(err, 'Có lỗi xảy ra khi phát thông báo. Vui lòng kiểm tra lại.')
 
-      if (status === 400) {
-        errorMsg = err.response?.data?.message || err.message || 'Dữ liệu gửi không hợp lệ.'
-      } else if (status === 403) {
+      if (status === 403) {
         errorMsg = 'Bạn không có quyền thực hiện phát sóng thông báo hệ thống (Yêu cầu tài khoản Quản trị viên ADMIN).'
       } else if (status === 409) {
-        errorMsg = 'Đang có một đợt phát thông báo khác đang chạy trên hệ thống. Vui lòng đợi trong giây lát và thử lại.'
+        errorMsg = extractApiErrorMessage(
+          err,
+          'Đang có một đợt phát thông báo khác đang chạy trên hệ thống. Vui lòng đợi trong giây lát và thử lại.'
+        )
       } else if (status === 502) {
         errorMsg = 'Hệ thống máy chủ đang tạm thời gián đoạn hoặc bảo trì. Vui lòng thử lại sau ít phút.'
       } else if (err.code === 'ECONNABORTED' || err.message?.includes('timeout')) {
         errorMsg = 'Hệ thống mất nhiều thời gian phân phát hoặc kết nối mạng bị gián đoạn. Vui lòng kiểm tra tab "Lịch sử" để xác nhận kết quả.'
-        // Chuyển sang tab Lịch sử để người dùng kiểm tra trạng thái
         setActiveTab('history')
         fetchHistory(1)
-      } else {
-        errorMsg = err.message || errorMsg
       }
 
       setGlobalError(errorMsg)
@@ -243,6 +241,8 @@ export default function BroadcastNotification() {
     setAudience('')
     setTitle('')
     setBody('')
+    setSendMode('now')
+    setScheduledAtLocal(getDefaultVnScheduleLocalValue())
     setFieldErrors({})
     setGlobalError(null)
     setSendResult(null)
@@ -334,15 +334,36 @@ export default function BroadcastNotification() {
     handleOpenDetail(id)
   }
 
-  const isWithTokenZero = previewData && Number(previewData.with_token) === 0 && !previewLoading
+  // Huỷ lịch gửi chiến dịch SCHEDULED
+  const handleConfirmCancel = async () => {
+    if (!cancelTarget) return
+    setCancelling(true)
+    setGlobalError(null)
+    try {
+      await cancelBroadcast(cancelTarget.id)
+      setCancelTarget(null)
+      setToast('Đã huỷ lịch gửi thông báo.')
+      fetchHistory(historyPagination.page, historyPagination.size)
+    } catch (err) {
+      const status = err?.status || err?.response?.status
+      const msg = extractApiErrorMessage(err, 'Không thể huỷ lịch gửi thông báo.')
+      setCancelTarget(null)
+      setGlobalError(msg)
+      if (status === 409 || status === 404) {
+        fetchHistory(historyPagination.page, historyPagination.size)
+      }
+    } finally {
+      setCancelling(false)
+    }
+  }
 
   return (
     <div className="broadcast-page">
       {/* ── Tiêu đề trang chuẩn Design System DrFamilyOi ── */}
       <header className="page-header">
         <div>
-          <h1>Gửi thông báo hệ thống</h1>
-          <p>Phát thông báo đẩy trực tiếp đến ứng dụng của Bệnh nhân, Người nhà hoặc Dược sĩ.</p>
+          <h1>Thông báo hệ thống</h1>
+          <p>Gửi và lên lịch thông báo tới Bệnh nhân và Dược sĩ trong hệ sinh thái DrFamilyOi.</p>
         </div>
 
         {/* Tab switch header */}
@@ -419,14 +440,15 @@ export default function BroadcastNotification() {
                   previewData={previewData}
                   loading={previewLoading}
                   error={previewError}
+                  isScheduled={sendMode === 'schedule'}
                   onRetry={() => fetchAudiencePreview(audience)}
                 />
 
                 <article className="panel dash-panel compose-card">
                   <div className="compose-card-head">
-                    <h2>Nội dung phát sóng</h2>
+                    <h2>Soạn thông báo</h2>
                     <p className="card-sub-desc">
-                      Thiết lập thông tin nhóm nhận và tiêu đề, thông điệp đẩy đến thiết bị người dùng.
+                      Chọn đối tượng nhận, thời điểm gửi và nội dung hiển thị trên ứng dụng.
                     </p>
                   </div>
 
@@ -437,128 +459,58 @@ export default function BroadcastNotification() {
                     }}
                     noValidate
                   >
-                    {/* Field 1: Đối tượng nhận (Radio cards) */}
-                    <div className="form-field-group">
-                      <label className="field-label required" id="audience-group-label">
-                        Đối tượng 
-                      </label>
-                      <div
-                        className="audience-cards-grid"
-                        role="radiogroup"
-                        aria-labelledby="audience-group-label"
-                      >
-                        {AUDIENCE_OPTIONS.map((opt) => {
-                          const isSelected = audience === opt.value
-                          return (
-                            <div
-                              key={opt.value}
-                              role="radio"
-                              tabIndex={0}
-                              aria-checked={isSelected}
-                              className={`audience-radio-card ${isSelected ? 'selected' : ''}`}
-                              onClick={() => {
-                                setAudience(opt.value)
-                                if (fieldErrors.audience) {
-                                  setFieldErrors((prev) => ({ ...prev, audience: null }))
-                                }
-                              }}
-                              onKeyDown={(e) => {
-                                if (e.key === ' ' || e.key === 'Enter') {
-                                  e.preventDefault()
-                                  setAudience(opt.value)
-                                  if (fieldErrors.audience) {
-                                    setFieldErrors((prev) => ({ ...prev, audience: null }))
-                                  }
-                                }
-                              }}
-                            >
-                              <div className="radio-indicator">
-                                <span className="inner-dot" />
-                              </div>
-                              <div className="card-content">
-                                <div className="card-title-row">
-                                  <strong>{opt.label}</strong>
-                                </div>
-                                <p className="card-desc">{opt.description}</p>
-                              </div>
-                            </div>
-                          )
-                        })}
-                      </div>
-                      {fieldErrors.audience && (
-                        <span className="field-error-msg" role="alert">
-                          <AlertCircle className="icon-mini" /> {fieldErrors.audience}
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Field 2: Tiêu đề thông báo */}
-                    <div className="form-field-group">
-                      <div className="label-with-counter">
-                        <label htmlFor="broadcast-title" className="field-label required">
-                          Tiêu đề thông báo
-                        </label>
-                        <span
-                          className={`char-counter ${title.length >= TITLE_MAX ? 'exceeded' : title.length > 85 ? 'warning' : ''}`}
-                          aria-live="polite"
-                        >
-                          {title.length} / {TITLE_MAX}
-                        </span>
-                      </div>
-                      <input
-                        id="broadcast-title"
-                        type="text"
-                        maxLength={TITLE_MAX}
-                        value={title}
-                        onChange={(e) => {
-                          setTitle(e.target.value)
-                          if (fieldErrors.title) {
-                            setFieldErrors((prev) => ({ ...prev, title: null }))
-                          }
-                        }}
-                        placeholder="Ví dụ: Nhắc nhở cập nhật lịch uống thuốc định kỳ…"
-                        className={`field-input ${fieldErrors.title ? 'is-error' : ''}`}
-                      />
-                      {fieldErrors.title && (
-                        <span className="field-error-msg" role="alert">
-                          <AlertCircle className="icon-mini" /> {fieldErrors.title}
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Field 3: Nội dung chi tiết */}
-                    <div className="form-field-group">
-                      <div className="label-with-counter">
-                        <label htmlFor="broadcast-body" className="field-label required">
-                          Nội dung thông báo
-                        </label>
-                        <span
-                          className={`char-counter ${body.length >= BODY_MAX ? 'exceeded' : body.length > 450 ? 'warning' : ''}`}
-                          aria-live="polite"
-                        >
-                          {body.length} / {BODY_MAX}
-                        </span>
-                      </div>
-                      <textarea
-                        id="broadcast-body"
-                        rows={5}
-                        maxLength={BODY_MAX}
-                        value={body}
-                        onChange={(e) => {
-                          setBody(e.target.value)
-                          if (fieldErrors.body) {
-                            setFieldErrors((prev) => ({ ...prev, body: null }))
-                          }
-                        }}
-                        placeholder="Nhập nội dung ngắn gọn, rõ ràng mà bạn muốn gửi tới người nhận…"
-                        className={`field-textarea ${fieldErrors.body ? 'is-error' : ''}`}
-                      />
-                      {fieldErrors.body && (
-                        <span className="field-error-msg" role="alert">
-                          <AlertCircle className="icon-mini" /> {fieldErrors.body}
-                        </span>
-                      )}
-                    </div>
+                    <BroadcastFormFields
+                      idPrefix="compose-bc"
+                      audience={audience}
+                      title={title}
+                      body={body}
+                      sendMode={sendMode}
+                      scheduledAtLocal={scheduledAtLocal}
+                      allowImmediateMode={true}
+                      errors={fieldErrors}
+                      disabled={sending}
+                      onChangeAudience={(val) => {
+                        setAudience(val)
+                        if (fieldErrors.audience) {
+                          setFieldErrors((prev) => ({ ...prev, audience: null }))
+                        }
+                      }}
+                      onChangeTitle={(val) => {
+                        setTitle(val)
+                        if (fieldErrors.title) {
+                          setFieldErrors((prev) => ({ ...prev, title: null }))
+                        }
+                      }}
+                      onChangeBody={(val) => {
+                        setBody(val)
+                        if (fieldErrors.body) {
+                          setFieldErrors((prev) => ({ ...prev, body: null }))
+                        }
+                      }}
+                      onChangeSendMode={(mode) => {
+                        setSendMode(mode)
+                        if (mode === 'now' && fieldErrors.scheduled_at) {
+                          setFieldErrors((prev) => ({ ...prev, scheduled_at: null }))
+                        }
+                        if (mode === 'schedule' && !scheduledAtLocal) {
+                          setScheduledAtLocal(getDefaultVnScheduleLocalValue())
+                        }
+                      }}
+                      onChangeScheduledAt={(val) => {
+                        setScheduledAtLocal(val)
+                        const res = validateBroadcastForm({
+                          title: title || 'x',
+                          body: body || 'x',
+                          audience: audience || 'ALL',
+                          sendMode: 'schedule',
+                          scheduledAtLocal: val,
+                        })
+                        setFieldErrors((prev) => ({
+                          ...prev,
+                          scheduled_at: res.errors.scheduled_at || null,
+                        }))
+                      }}
+                    />
 
                     {/* Actions footer */}
                     <div className="form-actions-bar">
@@ -579,14 +531,18 @@ export default function BroadcastNotification() {
                           !audience ||
                           !title.trim() ||
                           !body.trim() ||
-                          previewLoading ||
-                          isWithTokenZero
+                          previewLoading
                         }
                       >
                         {sending ? (
                           <>
                             <RefreshCw className="spin-icon" style={{ width: 15, height: 15 }} />
                             <span>Đang kiểm tra…</span>
+                          </>
+                        ) : sendMode === 'schedule' ? (
+                          <>
+                            <Clock style={{ width: 15, height: 15 }} />
+                            <span>Lên lịch gửi</span>
                           </>
                         ) : (
                           <>
@@ -633,6 +589,14 @@ export default function BroadcastNotification() {
           }}
           onRefresh={() => fetchHistory(historyPagination.page, historyPagination.size)}
           onViewDetail={handleOpenDetail}
+          onEdit={(row) => {
+            setGlobalError(null)
+            setEditingBroadcast(row)
+          }}
+          onCancelSchedule={(row) => {
+            setGlobalError(null)
+            setCancelTarget(row)
+          }}
           onSwitchToCompose={() => setActiveTab('compose')}
         />
       )}
@@ -641,6 +605,8 @@ export default function BroadcastNotification() {
       <BroadcastConfirmDialog
         open={confirmModalOpen}
         formValues={{ audience, title, body }}
+        sendMode={sendMode}
+        scheduledAtIso={sendMode === 'schedule' ? vnDateTimeLocalToIso(scheduledAtLocal) : null}
         previewData={previewData}
         previewLoading={previewLoading}
         submitting={sending}
@@ -649,6 +615,129 @@ export default function BroadcastNotification() {
         onConfirm={handleConfirmSend}
         onClose={() => !sending && setConfirmModalOpen(false)}
       />
+
+      {/* ── Modal chỉnh sửa chiến dịch SCHEDULED ── */}
+      <BroadcastEditModal
+        key={editingBroadcast?.id || 'closed'}
+        open={Boolean(editingBroadcast)}
+        broadcast={editingBroadcast}
+        onClose={() => setEditingBroadcast(null)}
+        onUpdated={() => {
+          setEditingBroadcast(null)
+          setToast('Đã cập nhật lịch gửi thông báo thành công.')
+          fetchHistory(historyPagination.page, historyPagination.size)
+        }}
+        onConflict={(msg) => {
+          setGlobalError(msg)
+          fetchHistory(historyPagination.page, historyPagination.size)
+        }}
+      />
+
+      {/* ── Modal xác nhận huỷ lịch gửi ── */}
+      {cancelTarget && (
+        <div
+          className="backdrop"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(12, 24, 14, 0.65)',
+            backdropFilter: 'blur(4px)',
+            WebkitBackdropFilter: 'blur(4px)',
+            zIndex: 1000,
+            display: 'grid',
+            placeItems: 'center',
+            padding: 16,
+          }}
+          onClick={() => !cancelling && setCancelTarget(null)}
+        >
+          <div
+            className="modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cancel-broadcast-title"
+            style={{
+              position: 'relative',
+              background: '#fff',
+              borderRadius: 12,
+              border: '1px solid var(--line)',
+              borderTop: '4px solid var(--red)',
+              width: 'min(440px, 100%)',
+              boxShadow: '0 24px 60px rgba(0,0,0,0.22)',
+              overflow: 'hidden',
+              textAlign: 'left',
+              padding: 0,
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                padding: '14px 20px',
+                borderBottom: '1px solid var(--line)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+              }}
+            >
+              <h2
+                id="cancel-broadcast-title"
+                style={{
+                  fontSize: 16,
+                  fontWeight: 600,
+                  color: 'var(--ink)',
+                  margin: 0,
+                }}
+              >
+                Xác nhận huỷ lịch gửi
+              </h2>
+              <button
+                type="button"
+                className="ud-head-close"
+                disabled={cancelling}
+                onClick={() => setCancelTarget(null)}
+                aria-label="Đóng hộp thoại"
+              >
+                <X style={{ width: 16, height: 16 }} />
+              </button>
+            </div>
+            <div style={{ padding: '18px 20px', fontSize: 14, lineHeight: 1.55, color: 'var(--ink)' }}>
+              <p style={{ margin: '0 0 8px' }}>
+                Bạn có chắc chắn muốn huỷ chiến dịch <strong>{cancelTarget.title}</strong>?
+              </p>
+              <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)' }}>
+                Thời gian dự kiến gửi: {formatVnDateTime(cancelTarget.scheduled_at)}. Chiến dịch sau khi huỷ vẫn được lưu lại trong lịch sử với trạng thái Đã huỷ.
+              </p>
+            </div>
+            <div
+              style={{
+                padding: '12px 20px',
+                borderTop: '1px solid var(--line)',
+                background: '#fafbfa',
+                display: 'flex',
+                justifyContent: 'flex-end',
+                gap: 10,
+              }}
+            >
+              <button
+                type="button"
+                className="btn secondary"
+                disabled={cancelling}
+                onClick={() => setCancelTarget(null)}
+              >
+                Giữ lại
+              </button>
+              <button
+                type="button"
+                className="btn primary-forest"
+                style={{ background: 'var(--red)', borderColor: 'var(--red)' }}
+                disabled={cancelling}
+                onClick={handleConfirmCancel}
+              >
+                {cancelling ? 'Đang huỷ…' : 'Xác nhận huỷ lịch'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ── Drawer xem chi tiết một đợt phát thông báo ── */}
       <BroadcastDetailDrawer
