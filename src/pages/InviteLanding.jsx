@@ -7,7 +7,7 @@ const APK_URL = import.meta.env.VITE_APK_URL
 
 export default function InviteLanding() {
   const { token = '' } = useParams()
-  const valid = /^DFOI-[A-Z0-9]{6,32}$/i.test(token)
+  const valid = /^DFOI-(?:[A-Z0-9]{6}|[A-Z0-9]{10}|[A-Z0-9]{32})$/i.test(token) // cùng độ dài mã với app
   const path = `/invite/${encodeURIComponent(token)}`
   // intent:// mở thẳng app trên Android kể cả khi App Links chưa xác minh; không có app thì về fallback.
   const fallback = encodeURIComponent(APK_URL || window.location.href)
