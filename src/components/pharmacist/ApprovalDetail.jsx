@@ -1,24 +1,11 @@
-import { useState } from 'react'
-import {
-  AlertCircle,
-  Award,
-  Building2,
-  Check,
-  CheckCircle2,
-  Copy,
-  CreditCard,
-  Eye,
-  FileCheck,
-  FileEdit,
-  Mail,
-  ShieldCheck,
-  XCircle,
-} from 'lucide-react'
-import { vndText } from '../../services/api'
+import { useEffect, useState } from 'react'
+import { AlertCircle, Check, CheckCircle2, Copy, FileEdit, XCircle } from 'lucide-react'
+import { getConsultationPricing, vndText } from '../../services/api'
 import DocThumb from './DocThumb'
 import PrecheckPanel from './PrecheckPanel'
 import {
   canApprove,
+  countMissingDocs,
   fmtDate,
   fmtDateOnly,
   getAppBank,
@@ -29,10 +16,37 @@ import {
   getAppLicenceNumber,
   getAppName,
   getAppSpecialties,
-  getStatusMeta,
   getAppWorkplace,
+  getStatusMeta,
   initials,
 } from './approvalUtils'
+
+function Kv({ label, children, mono = false }) {
+  return (
+    <div className="pa-kv">
+      <dt>{label}</dt>
+      <dd className={mono ? 'mono' : undefined}>{children || '—'}</dd>
+    </div>
+  )
+}
+
+function CopyValue({ value, label }) {
+  const [copied, setCopied] = useState(false)
+  if (!value || value === '—') return <span>—</span>
+  const handleCopy = () => {
+    navigator.clipboard?.writeText(value)
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
+  }
+  return (
+    <span className="pa-copy-value">
+      <span>{value}</span>
+      <button type="button" className="pa-icon-btn" onClick={handleCopy} title={`Sao chép ${label}`} aria-label={`Sao chép ${label}`}>
+        {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+      </button>
+    </span>
+  )
+}
 
 export default function ApprovalDetail({
   selected,
@@ -44,32 +58,37 @@ export default function ApprovalDetail({
   rechecking,
   onRecheck,
 }) {
-  const [copied, setCopied] = useState(false)
-
-  const handleCopyLicence = (licenceNum) => {
-    if (!licenceNum || licenceNum === '—') return
-    navigator.clipboard?.writeText(licenceNum)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
-  }
+  // Hoa hồng nền tảng thực tế (platform_settings) để tính tiền dược sĩ nhận; chưa tải được thì không suy đoán.
+  const [commissionRate, setCommissionRate] = useState(null)
+  useEffect(() => {
+    let live = true
+    getConsultationPricing()
+      .then((p) => {
+        const rate = Number(p?.commissionRate)
+        if (live && Number.isFinite(rate)) setCommissionRate(rate)
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [])
 
   if (!selected) {
     return (
       <section className="pa-detail-card">
-        <div className="empty" style={{ minHeight: 440 }}>
-          <ShieldCheck style={{ width: 44, height: 44, color: 'var(--line)' }} />
-          <p style={{ fontSize: 15, fontWeight: 500, color: 'var(--forest)', margin: '10px 0 4px' }}>
+        <div className="pa-empty">
+          <p className="pa-empty-title">
             {filter === 'ALL'
-              ? 'Chọn dược sĩ để xem chi tiết'
+              ? 'Chọn một hồ sơ để xem chi tiết'
               : `Không có hồ sơ nào ở trạng thái ${getStatusMeta(filter).label}`}
           </p>
-          <small style={{ color: 'var(--muted)' }}>
+          <p className="pa-empty-sub">
             {filter === 'PENDING'
               ? 'Hiện không có đơn đăng ký dược sĩ mới đang chờ thẩm định.'
               : filter === 'REJECTED'
               ? 'Không có đơn nào trong danh sách bị từ chối.'
-              : 'Bấm vào một hồ sơ từ danh sách bên trái để đối soát.'}
-          </small>
+              : 'Bấm vào một hồ sơ trong danh sách bên trái để đối soát.'}
+          </p>
         </div>
       </section>
     )
@@ -85,163 +104,140 @@ export default function ApprovalDetail({
   const selSpecialties = getAppSpecialties(selected)
   const selBank = getAppBank(selected)
   const selDocs = getAppDocuments(selected)
+  // Mã QR nhận thanh toán (nếu dược sĩ đã tải lên) hiển thị cùng các tệp đính kèm để Admin đối chiếu.
+  const docsWithQr = selBank.qrPath
+    ? [...selDocs, { title: 'Mã QR nhận thanh toán', tag: 'Thanh toán', path: selBank.qrPath }]
+    : selDocs
   const selDate = fmtDate(selected.created_at || selected.submittedAt)
   const selMeta = getStatusMeta(selected.status)
+  const isPending = selected.status === 'PENDING'
+
+  // Tóm tắt các vấn đề cần xem trước khi quyết định.
+  const precheckDone = ['PASSED', 'NEEDS_REVIEW', 'FAILED'].includes(selected.precheck_status)
+  const failedChecks = (selected.precheck_detail?.checks || []).filter((c) => c.status !== 'PASSED')
+  const missingDocs = countMissingDocs(selected)
+  const issueCount = failedChecks.length + missingDocs
+  const issueParts = []
+  if (failedChecks.length > 0) issueParts.push(`${failedChecks.length} mục kiểm tra chưa đạt`)
+  if (missingDocs > 0) issueParts.push(`${missingDocs} tệp còn thiếu`)
+
+  let summaryTone = 'neutral'
+  let summaryText = 'Đang chờ kết quả kiểm tra tự động.'
+  if (precheckDone && issueCount > 0) {
+    summaryTone = 'warn'
+    summaryText = `${issueCount} vấn đề cần xem trước khi quyết định: ${issueParts.join(', ')}.`
+  } else if (precheckDone) {
+    summaryTone = 'ok'
+    summaryText = 'Hồ sơ đạt tất cả kiểm tra tự động và đủ tệp bắt buộc.'
+  }
+
+  const reviewedAt = selected.reviewed_at || selected.approved_at || selected.updated_at || selected.created_at
 
   return (
     <section className="pa-detail-card">
-      {/* Profile Header */}
-      <div className="pa-hero">
-        <div className="pa-hero-left">
-          <div className="pa-hero-avatar" aria-hidden="true">
+      {/* Thanh quyết định — dính trên cùng khi cuộn */}
+      <div className="pa-decision">
+        <div className="pa-decision-main">
+          <div className="pa-avatar" aria-hidden="true">
             {initials(selName)}
           </div>
-          <div className="pa-hero-title">
-            <h2>DS. {selName}</h2>
-            <p className="pa-hero-sub">
-              <Building2 style={{ width: 14, height: 14 }} />
-              <span>{selWorkplace}</span>
-              {selExp !== '—' && (
-                <>
-                  <span>•</span>
-                  <span>{selExp}</span>
-                </>
+          <div className="pa-decision-text">
+            <div className="pa-decision-title">
+              <h2>DS. {selName}</h2>
+              {selMeta && (
+                <span className={`status ${selMeta.cls}`}>
+                  <i aria-hidden="true"></i> {selMeta.label}
+                </span>
               )}
-              {selected?.proposed_fee_vnd && (
-                <>
-                  <span>•</span>
-                  <span>
-                    Giá đề xuất: {vndText(selected.proposed_fee_vnd)} (dược sĩ nhận{' '}
-                    {vndText(Math.round(selected.proposed_fee_vnd * 0.7))})
-                  </span>
-                </>
-              )}
+            </div>
+            <p className="pa-decision-sub">
+              {[selWorkplace !== '—' ? selWorkplace : null, selExp !== '—' ? selExp : null]
+                .filter(Boolean)
+                .join(' · ')}
             </p>
-            <div className="pa-hero-date">Nộp hồ sơ lúc {selDate}</div>
           </div>
         </div>
 
-        {selMeta && (
-          <span
-            className={`status ${selMeta.cls}`}
-            style={{
-              fontSize: 12,
-              padding: '5px 12px',
-              background: 'var(--paper)',
-              borderRadius: 20,
-            }}
-          >
-            <i aria-hidden="true"></i> {selMeta.label}
-          </span>
+        {isPending && (
+          <div className="pa-decision-actions">
+            <button
+              type="button"
+              className="btn secondary pa-btn-danger"
+              onClick={() => onOpenReviewModal({ action: 'reject', approve: false, notes: '' })}
+            >
+              <XCircle className="icon-sm" aria-hidden="true" /> Từ chối
+            </button>
+            <button
+              type="button"
+              className="btn secondary"
+              onClick={() => onOpenReviewModal({ action: 'changes_requested', notes: '' })}
+            >
+              <FileEdit className="icon-sm" aria-hidden="true" /> Yêu cầu bổ sung
+            </button>
+            <button
+              type="button"
+              className="btn"
+              disabled={rechecking || !canApprove(selected, acknowledged)}
+              title={
+                rechecking
+                  ? 'Đang kiểm tra lại…'
+                  : canApprove(selected, acknowledged)
+                  ? undefined
+                  : selected.precheck_status === 'NEEDS_REVIEW'
+                  ? 'Tích ô đã tự đối chiếu ở phần Kiểm tra tự động trước khi duyệt'
+                  : 'Chỉ duyệt được khi hồ sơ đạt kiểm tra tự động'
+              }
+              onClick={() =>
+                onOpenReviewModal({
+                  action: 'approve',
+                  approve: true,
+                  acknowledged,
+                  notes: 'Hồ sơ hợp lệ, đã xác thực CCHN.',
+                })
+              }
+            >
+              <CheckCircle2 className="icon-sm" aria-hidden="true" /> Phê duyệt
+            </button>
+          </div>
         )}
       </div>
 
-      {/* Bento Grid: Verification & Contact/Payout */}
-      <div className="pa-grid">
-        {/* Box 1: Medical Practice Licence & Specialties */}
-        <div className="pa-section-box">
-          <div className="pa-box-title">
-            <Award style={{ width: 15, height: 15 }} />
-            <span>Chứng chỉ hành nghề y tế</span>
-          </div>
+      {isPending && <p className={`pa-summary ${summaryTone}`}>{summaryText}</p>}
 
-          {/* Highlighted Licence Box with Quick Copy */}
-          <div className="pa-cchn-badge">
-            <div>
-              <small style={{ display: 'block', fontSize: 10, color: 'var(--muted)', textTransform: 'uppercase' }}>
-                Số CCHN
-              </small>
-              <span style={{ fontSize: 14, fontWeight: 500, color: 'var(--forest)' }}>
-                {selLicence}
-              </span>
-            </div>
-            {selLicence !== '—' && (
-              <button
-                type="button"
-                className="pa-copy-btn"
-                onClick={() => handleCopyLicence(selLicence)}
-                title="Sao chép số CCHN để tra cứu"
-              >
-                {copied ? <Check style={{ width: 13, height: 13, color: '#39713b' }} /> : <Copy style={{ width: 13, height: 13 }} />}
-                <span>{copied ? 'Đã chép' : 'Sao chép'}</span>
-              </button>
-            )}
-          </div>
-
-          <div className="pa-kv-list">
-            <div className="pa-kv-item">
-              <span className="pa-kv-label">Cơ quan cấp:</span>
-              <span className="pa-kv-value">{selIssuer}</span>
-            </div>
-            {selected?.licence_issued_on ? (
-              <div className="pa-kv-item">
-                <span className="pa-kv-label">Ngày cấp CCHN:</span>
-                <span className="pa-kv-value">{fmtDateOnly(selected.licence_issued_on)}</span>
-              </div>
-            ) : selYear !== '—' ? (
-              <div className="pa-kv-item">
-                <span className="pa-kv-label">Năm cấp:</span>
-                <span className="pa-kv-value">{selYear}</span>
-              </div>
-            ) : (
-              <div className="pa-kv-item">
-                <span className="pa-kv-label">Ngày cấp CCHN:</span>
-                <span className="pa-kv-value">-</span>
-              </div>
-            )}
-            <div style={{ marginTop: 4 }}>
-              <span className="pa-kv-label" style={{ display: 'block', marginBottom: 4 }}>
-                Chuyên môn:
-              </span>
-              {selSpecialties.length > 0 ? (
-                <div className="pa-pill-wrap">
-                  {selSpecialties.map((s, i) => (
-                    <span key={i} className="pa-pill">
-                      {s}
-                    </span>
-                  ))}
-                </div>
-              ) : (
-                <span className="pa-kv-value">—</span>
-              )}
-            </div>
+      {/* Trạng thái đã xử lý */}
+      {selected.status === 'APPROVED' && (
+        <div className="pa-status-callout approved">
+          <CheckCircle2 aria-hidden="true" />
+          <div>
+            <strong>Hồ sơ đã được phê duyệt. Dược sĩ đã được cấp quyền tư vấn.</strong>
+            {reviewedAt && <span>Thời gian duyệt: {fmtDate(reviewedAt)}</span>}
           </div>
         </div>
-
-        {/* Box 2: Contact & Settlement Account */}
-        <div className="pa-section-box">
-          <div className="pa-box-title">
-            <CreditCard style={{ width: 15, height: 15 }} />
-            <span>Liên hệ & Nhận thù lao</span>
-          </div>
-
-          <div className="pa-kv-list" style={{ marginBottom: 12 }}>
-            <div className="pa-kv-item">
-              <span className="pa-kv-label">Email tài khoản:</span>
-              <span className="pa-kv-value" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                <Mail style={{ width: 13, height: 13, color: 'var(--muted)' }} />
-                {selEmail}
-              </span>
-            </div>
-          </div>
-
-          {/* Bank Details Card */}
-          <div className="pa-bank-card">
-            <div className="pa-bank-head">
-              <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--forest)' }}>
-                {selBank.bankName}
-              </span>
-              <small style={{ fontSize: 10, color: 'var(--muted)', textTransform: 'uppercase' }}>
-                Tài khoản chính
-              </small>
-            </div>
-            <div className="pa-bank-num">{selBank.accountNumber}</div>
-            <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>
-              Chủ tài khoản: <span style={{ color: 'var(--ink)' }}>{selBank.accountHolder}</span>
-            </div>
+      )}
+      {selected.status === 'CHANGES_REQUESTED' && (
+        <div className="pa-status-callout changes">
+          <AlertCircle aria-hidden="true" />
+          <div>
+            <strong>Hồ sơ đang chờ dược sĩ cập nhật bổ sung thông tin.</strong>
+            {selected.rejection_reason && <span>Nội dung yêu cầu: “{selected.rejection_reason}”</span>}
+            {(selected.reviewed_at || selected.updated_at) && (
+              <span>Gửi yêu cầu lúc: {fmtDate(selected.reviewed_at || selected.updated_at)}</span>
+            )}
           </div>
         </div>
-      </div>
+      )}
+      {selected.status === 'REJECTED' && (
+        <div className="pa-status-callout rejected">
+          <XCircle aria-hidden="true" />
+          <div>
+            <strong>Hồ sơ này đã bị từ chối phê duyệt.</strong>
+            {selected.rejection_reason && <span>Lý do từ chối: “{selected.rejection_reason}”</span>}
+            {(selected.reviewed_at || selected.updated_at) && (
+              <span>Thời gian từ chối: {fmtDate(selected.reviewed_at || selected.updated_at)}</span>
+            )}
+          </div>
+        </div>
+      )}
 
       <PrecheckPanel
         app={selected}
@@ -251,212 +247,94 @@ export default function ApprovalDetail({
         onAcknowledge={onAcknowledge}
       />
 
-      {/* Documents Visual Gallery */}
-      <div className="pa-docs-section">
-        <div className="pa-box-title" style={{ marginBottom: 8 }}>
-          <FileCheck style={{ width: 15, height: 15 }} />
-          <span>Hồ sơ thẩm định & Tệp đính kèm ({selDocs.filter((d) => d.path).length})</span>
-        </div>
+      {/* Thông tin hành nghề & liên hệ — hai cột phẳng */}
+      <div className="pa-info-grid">
+        <section className="pa-section" aria-label="Thông tin hành nghề">
+          <div className="pa-section-head">
+            <h3>Thông tin hành nghề</h3>
+          </div>
+          <dl className="pa-kv-list">
+            <Kv label="Số CCHN" mono>
+              <CopyValue value={selLicence} label="số CCHN" />
+            </Kv>
+            <Kv label="Cơ quan cấp">{selIssuer}</Kv>
+            {selected?.licence_issued_on ? (
+              <Kv label="Ngày cấp">{fmtDateOnly(selected.licence_issued_on)}</Kv>
+            ) : (
+              <Kv label="Năm cấp">{selYear !== '—' ? selYear : null}</Kv>
+            )}
+            <Kv label="Chuyên môn">
+              {selSpecialties.length > 0 ? (
+                <span className="pa-chip-wrap">
+                  {selSpecialties.map((s, i) => (
+                    <span key={i} className="pa-chip">
+                      {s}
+                    </span>
+                  ))}
+                </span>
+              ) : null}
+            </Kv>
+            <Kv label="Nộp hồ sơ lúc">{selDate}</Kv>
+          </dl>
+        </section>
 
-        <div className="pa-doc-cards">
-          {selDocs.map((doc, idx) => (
-            <div
+        <section className="pa-section" aria-label="Liên hệ và nhận thù lao">
+          <div className="pa-section-head">
+            <h3>Liên hệ &amp; nhận thù lao</h3>
+          </div>
+          <dl className="pa-kv-list">
+            <Kv label="Email tài khoản">{selEmail}</Kv>
+            {selected?.proposed_fee_vnd ? (
+              <Kv label="Giá đề xuất">
+                {vndText(selected.proposed_fee_vnd)}
+                {commissionRate != null && (
+                  <>
+                    {' '}
+                    (dược sĩ nhận{' '}
+                    {vndText(Math.round(selected.proposed_fee_vnd * (1 - commissionRate)))}, hoa hồng{' '}
+                    {Math.round(commissionRate * 1000) / 10}%)
+                  </>
+                )}
+              </Kv>
+            ) : null}
+            <Kv label="Ngân hàng">{selBank.bankName}</Kv>
+            <Kv label="Số tài khoản" mono>
+              <CopyValue value={selBank.accountNumber} label="số tài khoản" />
+            </Kv>
+            <Kv label="Chủ tài khoản">{selBank.accountHolder}</Kv>
+          </dl>
+        </section>
+      </div>
+
+      {/* Hồ sơ đính kèm — lưới preview */}
+      <section className="pa-section" aria-label="Hồ sơ đính kèm">
+        <div className="pa-section-head">
+          <h3>Hồ sơ đính kèm</h3>
+          <span className="pa-section-count">
+            {docsWithQr.filter((d) => d.path).length}/{docsWithQr.length} tệp đã nộp
+          </span>
+        </div>
+        <div className="pa-doc-grid">
+          {docsWithQr.map((doc, idx) => (
+            <button
               key={idx}
-              className="pa-doc-card-modern"
+              type="button"
+              className={`pa-doc ${doc.path ? '' : 'missing'}`}
               onClick={() => doc.path && onOpenDoc(doc)}
-              style={doc.path ? undefined : { cursor: 'default' }}
-              title={doc.path ? 'Bấm để xem ảnh tài liệu' : 'Chưa tải lên'}
+              disabled={!doc.path}
+              title={doc.path ? 'Bấm để xem tài liệu' : 'Chưa tải lên'}
             >
-              <div className="pa-doc-card-info">
-                <DocThumb key={doc.path || doc.title} path={doc.path} />
-                <div className="pa-doc-card-text">
-                  <span style={{ display: 'block', fontSize: 12, fontWeight: 500, color: 'var(--ink)' }}>
-                    {doc.title}
-                  </span>
-                  <span>{doc.tag}</span>
-                </div>
-              </div>
-              {doc.path && (
-                <button
-                  type="button"
-                  className="btn secondary"
-                  style={{
-                    padding: '4px 8px',
-                    fontSize: 11,
-                    height: 28,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 4,
-                  }}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    onOpenDoc(doc)
-                  }}
-                >
-                  <Eye style={{ width: 12, height: 12 }} /> Xem
-                </button>
-              )}
-            </div>
+              <span className="pa-doc-meta">
+                <span className="pa-doc-title">{doc.title}</span>
+                <span className={`pa-doc-chip ${doc.path ? '' : 'missing'}`}>
+                  {doc.path ? doc.tag : 'Thiếu'}
+                </span>
+              </span>
+              <DocThumb key={doc.path || doc.title} path={doc.path} />
+            </button>
           ))}
         </div>
-      </div>
-
-      {/* Action Bar */}
-      <div className="pa-action-bar">
-        {selected.status === 'APPROVED' && (
-          <div
-            className="pa-status-callout approved"
-            style={{
-              width: '100%',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: 8,
-              padding: '10px 14px',
-            }}
-          >
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-              <CheckCircle2 style={{ width: 16, height: 16, flexShrink: 0 }} />
-              <span style={{ fontWeight: 500 }}>
-                Hồ sơ đã được phê duyệt hợp lệ. Dược sĩ đã được cấp quyền tư vấn.
-              </span>
-            </div>
-            {(selected.reviewed_at || selected.approved_at || selected.updated_at || selected.created_at) && (
-              <span
-                style={{
-                  fontSize: 12,
-                  color: '#2e5b30',
-                  opacity: 0.9,
-                  fontWeight: 500,
-                  background: 'rgba(255,255,255,0.6)',
-                  padding: '3px 8px',
-                  borderRadius: 4,
-                }}
-              >
-                Thời gian duyệt: {fmtDate(selected.reviewed_at || selected.approved_at || selected.updated_at || selected.created_at)}
-              </span>
-            )}
-          </div>
-        )}
-
-        {selected.status === 'CHANGES_REQUESTED' && (
-          <div
-            className="pa-status-callout changes"
-            style={{
-              width: '100%',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'flex-start',
-              gap: 6,
-              padding: '12px 16px',
-            }}
-          >
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-              <AlertCircle style={{ width: 16, height: 16, color: '#b45309', flexShrink: 0 }} />
-              <strong style={{ color: '#92400e', fontWeight: 600 }}>
-                Hồ sơ đang chờ Dược sĩ cập nhật bổ sung thông tin.
-              </strong>
-            </div>
-            {selected.rejection_reason && (
-              <span style={{ fontSize: 12.5, color: '#78350f', paddingLeft: 24, lineHeight: 1.4 }}>
-                Nội dung yêu cầu: <em>"{selected.rejection_reason}"</em>
-              </span>
-            )}
-            {(selected.reviewed_at || selected.updated_at) && (
-              <span style={{ fontSize: 11.5, color: '#92400e', paddingLeft: 24, opacity: 0.85 }}>
-                Gửi yêu cầu lúc: {fmtDate(selected.reviewed_at || selected.updated_at)}
-              </span>
-            )}
-          </div>
-        )}
-
-        {selected.status === 'REJECTED' && (
-          <div
-            className="pa-status-callout rejected"
-            style={{
-              width: '100%',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'flex-start',
-              gap: 6,
-              padding: '12px 16px',
-            }}
-          >
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-              <XCircle style={{ width: 16, height: 16, flexShrink: 0 }} />
-              <strong style={{ color: '#991b1b', fontWeight: 600 }}>
-                Hồ sơ này đã bị từ chối phê duyệt.
-              </strong>
-            </div>
-            {selected.rejection_reason && (
-              <span style={{ fontSize: 12.5, color: '#991b1b', paddingLeft: 24, lineHeight: 1.4 }}>
-                Lý do từ chối: <em>"{selected.rejection_reason}"</em>
-              </span>
-            )}
-            {(selected.reviewed_at || selected.updated_at) && (
-              <span style={{ fontSize: 11.5, color: '#991b1b', paddingLeft: 24, opacity: 0.85 }}>
-                Thời gian từ chối: {fmtDate(selected.reviewed_at || selected.updated_at)}
-              </span>
-            )}
-          </div>
-        )}
-
-        {selected.status === 'PENDING' && (
-          <>
-            <span style={{ fontSize: 12, color: 'var(--muted)' }}>
-              Vui lòng đối chiếu kỹ CCHN và giấy tờ trước khi phê duyệt.
-            </span>
-            <div style={{ display: 'flex', gap: 8, marginLeft: 'auto', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                className="btn secondary"
-                style={{ color: 'var(--red)', borderColor: '#e3c5c3' }}
-                onClick={() => onOpenReviewModal({ action: 'reject', approve: false, notes: '' })}
-              >
-                <XCircle className="icon-sm" aria-hidden="true" /> Từ chối
-              </button>
-              <button
-                type="button"
-                className="btn secondary"
-                style={{
-                  color: '#b45309',
-                  borderColor: '#fde68a',
-                  background: '#fffbeb',
-                }}
-                onClick={() => onOpenReviewModal({ action: 'changes_requested', notes: '' })}
-              >
-                <FileEdit className="icon-sm" aria-hidden="true" /> Yêu cầu bổ sung
-              </button>
-              <button
-                type="button"
-                className="btn"
-                style={{ background: '#39713b', borderColor: '#39713b', color: '#fff' }}
-                disabled={rechecking || !canApprove(selected, acknowledged)}
-                title={
-                  rechecking
-                    ? 'Đang kiểm tra lại…'
-                    : canApprove(selected, acknowledged)
-                    ? undefined
-                    : selected.precheck_status === 'NEEDS_REVIEW'
-                      ? 'Tích ô đã tự đối chiếu ở phần Kiểm tra tự động trước khi duyệt'
-                      : 'Chỉ duyệt được khi hồ sơ đạt kiểm tra tự động'
-                }
-                onClick={() =>
-                  onOpenReviewModal({
-                    action: 'approve',
-                    approve: true,
-                    acknowledged,
-                    notes: 'Hồ sơ hợp lệ, đã xác thực CCHN.',
-                  })
-                }
-              >
-                <CheckCircle2 className="icon-sm" aria-hidden="true" /> Phê duyệt hồ sơ
-              </button>
-            </div>
-          </>
-        )}
-      </div>
+      </section>
     </section>
   )
 }

@@ -1,17 +1,20 @@
-import { useEffect, useState } from 'react'
-import { Plus, RefreshCcw } from 'lucide-react'
-import { approvePayout, getPayout, getPayouts, retryPayout } from '../services/api'
-import { Drawer, ErrorStrip, Pager, Rows, Status } from '../components/finance/financeUi'
+import { useEffect, useMemo, useState } from 'react'
+import { AlertTriangle, CheckCircle2, ChevronRight, Clock, Plus, RefreshCcw, Search, WalletCards } from 'lucide-react'
+import { approvePayout, getPayout, getPayouts, getPharmacists, retryPayout } from '../services/api'
+import {
+  EmptyRow,
+  ErrorStrip,
+  LoadingRow,
+  Pager,
+  Person,
+  StatusDot,
+} from '../components/finance/financeUi'
 import AdjustmentModal from '../components/finance/AdjustmentModal'
-import { dateTime, monthLabel, vnd } from '../components/finance/finance'
+import PayoutDetailModal from '../components/finance/PayoutDetailModal'
+import { monthLabel, vnd } from '../components/finance/finance'
+import { getVnYearMonthString } from '../components/dashboard/timeFilterUtils'
 
-const EARNING_KIND = {
-  CONSULTATION: 'Tư vấn lẻ',
-  PLAN_CALL: 'Cuộc gọi gói',
-  KPI_BONUS: 'Thưởng KPI',
-  REVERSAL: 'Hoàn tiền',
-  ADJUSTMENT: 'Điều chỉnh',
-}
+const PAYOUT_STATUSES = ['PAID', 'PENDING_APPROVAL', 'PROCESSING', 'FAILED']
 
 /**
  * Chi trả dược sĩ (DFOI-17, DFOI-309, DFOI-379). Hệ thống lập bảng lương hằng tháng từ ngày 05 ở
@@ -20,31 +23,103 @@ const EARNING_KIND = {
 export default function Payouts() {
   const [period, setPeriod] = useState('')
   const [status, setStatus] = useState('')
+  const [search, setSearch] = useState('')
   const [page, setPage] = useState(0)
-  const [data, setData] = useState(null)
-  const [error, setError] = useState(null)
+  const [result, setResult] = useState({ key: null, data: null, error: null })
+  const [counts, setCounts] = useState(null)
+  const [avatars, setAvatars] = useState({})
   const [detail, setDetail] = useState(null)
   const [saving, setSaving] = useState(false)
   const [toast, setToast] = useState(null)
   const [adjusting, setAdjusting] = useState(false)
-
   const [reload, setReload] = useState(0)
 
+  const monthOptions = useMemo(() => {
+    const options = []
+    const currentYearMonth = getVnYearMonthString()
+    const [curYStr, curMStr] = String(currentYearMonth || '').split('-')
+    const now = new Date()
+    const curY = Number(curYStr) || now.getFullYear()
+    const curM = Number(curMStr) || now.getMonth() + 1
+
+    for (let i = 0; i < 24; i++) {
+      let m = curM - i
+      let y = curY
+      while (m <= 0) {
+        m += 12
+        y -= 1
+      }
+      const mm = String(m).padStart(2, '0')
+      options.push({
+        value: `${y}-${mm}`,
+        label: `Tháng ${mm}/${y}`,
+      })
+    }
+    return options
+  }, [])
+
+  const reqKey = JSON.stringify([period, status, page, reload])
+
+  // Tải danh sách chi trả theo bộ lọc
   useEffect(() => {
     let live = true
     getPayouts({ period, status, page, size: 20 })
-      .then((r) => live && (setData(r), setError(null)))
-      .catch((e) => live && setError(e.message || 'Không tải được danh sách chi trả.'))
+      .then((r) => {
+        if (!live) return
+        setResult({ key: reqKey, data: r, error: null })
+      })
+      .catch((e) => {
+        if (!live) return
+        setResult({ key: reqKey, data: null, error: e.message || 'Không tải được danh sách chi trả.' })
+      })
     return () => {
       live = false
     }
-  }, [period, status, page, reload])
+  }, [reqKey, period, status, page])
+
+  const loading = result.key !== reqKey
+  const data = loading ? null : result.data
+  const error = loading ? null : result.error
+
+  // Tải số lượng thống kê 3 thẻ KPI và avatar dược sĩ
+  useEffect(() => {
+    let live = true
+    Promise.all(PAYOUT_STATUSES.map((s) => getPayouts({ status: s, page: 0, size: 1 }).catch(() => null))).then(
+      (res) => {
+        if (!live) return
+        const next = {}
+        PAYOUT_STATUSES.forEach((s, idx) => {
+          next[s] = Number(res[idx]?.total ?? 0)
+        })
+        setCounts(next)
+      }
+    )
+
+    getPharmacists({ page: 0, size: 200 })
+      .then((res) => {
+        if (!live) return
+        const list = [res?.data, res?.content, res?.items, res].find(Array.isArray) || []
+        const map = {}
+        list.forEach((p) => {
+          const id = p.user_id || p.users?.id || p.id
+          const url = p.users?.avatar_url || p.avatar_url || p.avatar || p.photo_url
+          if (id && url) map[id] = url
+        })
+        setAvatars(map)
+      })
+      .catch(() => {})
+
+    return () => {
+      live = false
+    }
+  }, [reload])
+
   const load = () => setReload((n) => n + 1)
 
   const open = (id) =>
     getPayout(id)
       .then(setDetail)
-      .catch((e) => setError(e.message))
+      .catch((e) => setResult((prev) => ({ ...prev, error: e.message })))
 
   const approve = async () => {
     setSaving(true)
@@ -54,7 +129,7 @@ export default function Payouts() {
       setToast('Đã duyệt bảng lương, hệ thống đang chuyển khoản.')
       load()
     } catch (e) {
-      setError(e.message || 'Duyệt không thành công.')
+      setResult((prev) => ({ ...prev, error: e.message || 'Duyệt không thành công.' }))
     } finally {
       setSaving(false)
     }
@@ -68,14 +143,55 @@ export default function Payouts() {
       setToast('Đã thử chuyển khoản lại.')
       load()
     } catch (e) {
-      setError(e.message || 'Thử lại không thành công.')
+      setResult((prev) => ({ ...prev, error: e.message || 'Thử lại không thành công.' }))
     } finally {
       setSaving(false)
     }
   }
 
-  const rows = data?.content || []
-  const bank = detail?.bank_snapshot
+  const rows = useMemo(() => {
+    const rawRows = data?.content || []
+    const q = search.trim().toLowerCase()
+    if (!q) return rawRows
+    return rawRows.filter((p) => {
+      const name = (p.pharmacist?.full_name || '').toLowerCase()
+      const email = (p.pharmacist?.email || '').toLowerCase()
+      const acc = (p.bank_snapshot?.accountNumber || p.bank_snapshot?.account_number || '').toLowerCase()
+      return name.includes(q) || email.includes(q) || acc.includes(q)
+    })
+  }, [data, search])
+
+  const paidCount = counts?.PAID ?? 0
+  const pendingApprovalCount = counts?.PENDING_APPROVAL ?? 0
+  const processingCount = counts?.PROCESSING ?? 0
+  const failedCount = counts?.FAILED ?? 0
+
+  const statItems = [
+    {
+      label: 'ĐÃ CHI TRẢ',
+      value: paidCount,
+      detail: 'Bảng lương đã chuyển khoản thành công',
+      icon: CheckCircle2,
+      danger: false,
+    },
+    {
+      label: 'CHỜ DUYỆT',
+      value: pendingApprovalCount,
+      detail:
+        pendingApprovalCount > 0
+          ? 'Cần Admin duyệt để giải ngân tự động'
+          : 'Không có bảng lương chờ duyệt',
+      icon: Clock,
+      danger: false,
+    },
+    {
+      label: 'ĐANG CHUYỂN / LỖI',
+      value: processingCount + failedCount,
+      detail: `${processingCount} đang chuyển · ${failedCount} lỗi cần thử lại`,
+      icon: AlertTriangle,
+      danger: failedCount > 0,
+    },
+  ]
 
   return (
     <>
@@ -105,6 +221,27 @@ export default function Payouts() {
 
       <ErrorStrip error={error} onRetry={load} />
 
+      {/* ── 3 Thẻ chỉ số tổng quan ── */}
+      <section className="stats three" aria-label="Thống kê chi trả dược sĩ">
+        {statItems.map((it) => {
+          const Icon = it.icon
+          return (
+            <article
+              key={it.label}
+              className={`stat ${it.danger ? 'danger' : ''}`}
+              style={{ borderRadius: 6 }}
+            >
+              <div className="stat-icon" aria-hidden="true">
+                <Icon style={{ width: 17, height: 17 }} />
+              </div>
+              <small style={{ fontWeight: 600, letterSpacing: '0.08em' }}>{it.label}</small>
+              <strong style={{ fontSize: 28, margin: '14px 0 6px' }}>{counts ? it.value : '—'}</strong>
+              <p style={{ fontSize: 12 }}>{counts ? it.detail : 'Đang tải…'}</p>
+            </article>
+          )
+        })}
+      </section>
+
       {adjusting && (
         <AdjustmentModal
           onClose={() => setAdjusting(false)}
@@ -117,16 +254,35 @@ export default function Payouts() {
       )}
 
       <section className="panel" style={{ borderRadius: 8, overflow: 'hidden' }}>
-        <div className="toolbar" style={{ gap: 10, padding: '14px 16px' }}>
-          <input
-            type="month"
+        <div className="toolbar" style={{ flexWrap: 'wrap', gap: 10, padding: '14px 16px' }}>
+          <div className="search" style={{ flex: '1 1 260px', minWidth: 240, borderRadius: 6 }}>
+            <Search aria-hidden="true" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Tìm theo tên, email dược sĩ hoặc số tài khoản…"
+              aria-label="Tìm bảng lương dược sĩ"
+            />
+          </div>
+
+          <select
             value={period}
             onChange={(e) => {
               setPeriod(e.target.value)
               setPage(0)
             }}
-            aria-label="Kỳ"
-          />
+            style={{ borderRadius: 6 }}
+            aria-label="Lọc theo kỳ"
+          >
+            <option value="">Tất cả các kỳ</option>
+            {monthOptions.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+
           <select
             value={status}
             onChange={(e) => {
@@ -143,67 +299,112 @@ export default function Payouts() {
             <option value="PAID">Đã trả</option>
           </select>
         </div>
+
         <div className="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>DƯỢC SĨ</th>
-                <th>KỲ</th>
-                <th>TÀI KHOẢN NHẬN</th>
-                <th style={{ textAlign: 'right' }}>SỐ TIỀN</th>
-                <th>TRẠNG THÁI</th>
-                <th style={{ textAlign: 'right' }}>THAO TÁC</th>
+                <th style={{ width: '26%' }}>DƯỢC SĨ</th>
+                <th style={{ width: '13%' }}>KỲ CHI TRẢ</th>
+                <th style={{ width: '23%' }}>TÀI KHOẢN THỤ HƯỞNG</th>
+                <th style={{ width: '14%' }}>THỰC NHẬN</th>
+                <th style={{ width: '12%' }}>TRẠNG THÁI</th>
+                <th style={{ width: '12%', minWidth: 130, textAlign: 'right' }}>THAO TÁC</th>
               </tr>
             </thead>
             <tbody>
-              {rows.length === 0 ? (
-                <tr>
-                  <td colSpan={6}>
-                    <div className="empty" style={{ height: 'auto', padding: 28 }}>
-                      <strong>{data ? 'Không có khoản chi trả nào' : 'Đang tải…'}</strong>
-                      {data && <span>Bảng lương được lập tự động từ ngày 05 cho các dược sĩ có thu nhập trong kỳ.</span>}
-                    </div>
-                  </td>
-                </tr>
+              {loading ? (
+                <LoadingRow colSpan={6} text="Đang tải danh sách chi trả từ máy chủ…" />
+              ) : rows.length === 0 ? (
+                <EmptyRow
+                  colSpan={6}
+                  icon={WalletCards}
+                  title={error ? 'Không tải được danh sách chi trả' : 'Không có khoản chi trả nào'}
+                  text="Bảng lương được lập tự động từ ngày 05 hằng tháng cho các dược sĩ có thu nhập trong kỳ."
+                />
               ) : (
                 rows.map((p) => {
                   const b = p.bank_snapshot
+                  const isPending = p.status === 'PENDING_APPROVAL'
+                  const isFailed = p.status === 'FAILED'
                   return (
-                    <tr key={p.id}>
+                    <tr key={p.id} onClick={() => open(p.id)} style={{ cursor: 'pointer' }}>
                       <td>
-                        <strong>DS. {p.pharmacist?.full_name || '—'}</strong>
-                        <small className="block">{p.pharmacist?.email}</small>
+                        <Person
+                          name={p.pharmacist?.full_name}
+                          sub={p.pharmacist?.email}
+                          avatar={avatars[p.pharmacist?.id]}
+                          prefix="DS. "
+                        />
                       </td>
-                      <td>{monthLabel(p.period)}</td>
-                      <td>
+                      <td className="ut-cell-text">{monthLabel(p.period)}</td>
+                      <td className="ut-cell-text">
                         {b ? (
-                          <>
-                            <span>{b.bankName || b.bank_name || '—'}</span>
-                            <small className="block">
+                          <div>
+                            <span style={{ fontWeight: 500 }}>{b.bankName || b.bank_name || '—'}</span>
+                            <small className="block" style={{ color: 'var(--muted)', marginTop: 2, fontSize: 12 }}>
                               {b.accountNumber || b.account_number}
                               {b.accountHolderName || b.account_holder_name ? ` · ${b.accountHolderName || b.account_holder_name}` : ''}
                             </small>
-                          </>
+                          </div>
                         ) : (
-                          '—'
+                          <span style={{ color: 'var(--muted)' }}>Chưa liên kết</span>
                         )}
                       </td>
-                      <td style={{ textAlign: 'right' }}>
-                        <strong>{vnd(p.net_vnd)}</strong>
+                      <td className="ut-cell-text" style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
+                        {vnd(p.net_vnd)}
                       </td>
                       <td>
-                        <Status value={p.status} payout />
+                        <StatusDot value={p.status} payout />
                         {p.failure_reason && (
-                          <small className="block red-text">
+                          <small className="block red-text" style={{ marginTop: 2, fontSize: 11.5 }}>
                             {p.failure_reason}
                             {p.attempts ? ` (${p.attempts} lần)` : ''}
                           </small>
                         )}
                       </td>
                       <td style={{ textAlign: 'right' }}>
-                        <button type="button" className="link green" onClick={() => open(p.id)}>
-                          {p.status === 'PENDING_APPROVAL' ? 'Duyệt' : p.status === 'FAILED' ? 'Thử lại' : 'Chi tiết'}
-                        </button>
+                        <div className="ut-actions">
+                          {isPending && (
+                            <button
+                              type="button"
+                              className="ut-act"
+                              style={{ color: 'var(--forest)' }}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                open(p.id)
+                              }}
+                              title="Duyệt bảng lương"
+                            >
+                              <CheckCircle2 aria-hidden="true" /> Duyệt
+                            </button>
+                          )}
+                          {isFailed && (
+                            <button
+                              type="button"
+                              className="ut-act danger"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                open(p.id)
+                              }}
+                              title="Thử chuyển khoản lại"
+                            >
+                              <RefreshCcw aria-hidden="true" /> Thử lại
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="user-row-expand-btn"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              open(p.id)
+                            }}
+                            title="Xem chi tiết"
+                            aria-label={`Xem chi tiết bảng lương DS. ${p.pharmacist?.full_name || ''}`}
+                          >
+                            <ChevronRight className="user-row-expand-icon" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   )
@@ -212,82 +413,18 @@ export default function Payouts() {
             </tbody>
           </table>
         </div>
-        {data && <Pager page={data.page} totalPages={data.totalPages} total={data.total} onPage={setPage} />}
+        {data && <Pager page={data.page} totalPages={data.totalPages} total={data.total} onPage={setPage} unit="bảng lương" disabled={loading} />}
       </section>
 
       {detail && (
-        <Drawer
-          kicker="CHI TRẢ DƯỢC SĨ"
-          title={`${monthLabel(detail.period)} · DS. ${detail.pharmacist?.full_name || ''}`}
+        <PayoutDetailModal
+          payout={detail}
+          avatar={avatars[detail.pharmacist?.id]}
           onClose={() => !saving && setDetail(null)}
-          actions={
-            detail.status === 'PENDING_APPROVAL' ? (
-              <button type="button" className="btn" disabled={saving} onClick={approve}>
-                {saving ? 'Đang duyệt…' : 'Duyệt bảng lương'}
-              </button>
-            ) : detail.status === 'FAILED' ? (
-              <button type="button" className="btn" disabled={saving} onClick={retry}>
-                {saving ? 'Đang thử lại…' : 'Thử lại'}
-              </button>
-            ) : null
-          }
-        >
-          <Rows
-            rows={[
-              ['Tổng thu nhập (gross)', vnd(detail.gross_vnd)],
-              [
-                'Khấu trừ nền tảng',
-                detail.commission_rate != null
-                  ? `${vnd(detail.commission_vnd)} (${Math.round(Number(detail.commission_rate) * 100)}%)`
-                  : vnd(detail.commission_vnd),
-              ],
-              ['Thực nhận (net)', <strong key="a">{vnd(detail.net_vnd)}</strong>],
-              ['Trạng thái', <Status key="s" value={detail.status} payout />],
-              detail.attempts > 0 ? ['Số lần thử chuyển', `${detail.attempts} lần`] : null,
-              detail.failure_reason ? ['Lý do lỗi', <span key="f" className="red-text">{detail.failure_reason}</span>] : null,
-              detail.next_attempt_at ? ['Thử lại lúc', dateTime(detail.next_attempt_at)] : null,
-              detail.status === 'PAID' ? ['Đã trả lúc', dateTime(detail.paid_at)] : null,
-              detail.gateway_ref ? ['Mã tham chiếu cổng', detail.gateway_ref] : null,
-            ]}
-          />
-
-          <div className="kicker">{detail.status === 'PAID' ? 'ĐÃ CHUYỂN VÀO' : 'TÀI KHOẢN ĐÃ XÁC MINH'}</div>
-          {bank ? (
-            <Rows
-              rows={[
-                ['Ngân hàng', bank.bankName || bank.bank_name],
-                ['Mã BIN', bank.bankBin || bank.bank_bin],
-                ['Số tài khoản', bank.accountNumber || bank.account_number],
-                ['Chủ tài khoản', bank.accountHolderName || bank.account_holder_name],
-                bank.verifiedAt || bank.verified_at ? ['Xác minh lúc', dateTime(bank.verifiedAt || bank.verified_at)] : null,
-              ]}
-            />
-          ) : (
-            <p className="red-text" style={{ fontSize: 13 }}>
-              Dược sĩ chưa có tài khoản nhận tiền đã xác minh. Duyệt đề nghị đổi tài khoản trước khi chi trả.
-            </p>
-          )}
-
-          <div className="kicker" style={{ marginTop: 10 }}>
-            KHOẢN THU NHẬP ({detail.earnings?.length ?? 0})
-          </div>
-          <div className="table-wrap" style={{ marginTop: 8 }}>
-            <table>
-              <tbody>
-                {(detail.earnings || []).map((e) => (
-                  <tr key={e.id}>
-                    <td>{dateTime(e.created_at)}</td>
-                    <td>
-                      {EARNING_KIND[e.kind] || e.kind}
-                      {e.reason ? <small className="block">{e.reason}</small> : null}
-                    </td>
-                    <td style={{ textAlign: 'right' }}>{vnd(e.amount_vnd)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Drawer>
+          onApprove={approve}
+          onRetry={retry}
+          saving={saving}
+        />
       )}
     </>
   )

@@ -1,83 +1,89 @@
-import { AlertCircle, CheckCircle2, RefreshCw, XCircle } from 'lucide-react'
+import { useState } from 'react'
+import { AlertCircle, CheckCircle2, ChevronDown, RefreshCw, XCircle } from 'lucide-react'
 import { fmtDate, getPrecheckMeta } from './approvalUtils'
 
 const ICON = { PASSED: CheckCircle2, NEEDS_REVIEW: AlertCircle, FAILED: XCircle }
-const COLOR = { PASSED: '#39713b', NEEDS_REVIEW: '#b45309', FAILED: 'var(--red)' }
-const CELL = { padding: '6px 4px', wordBreak: 'break-word' }
+const ORDER = { FAILED: 0, NEEDS_REVIEW: 1, PASSED: 2 }
 
-// DFOI-336: kết quả kiểm tra tự động — từng mục, giá trị đối chiếu ↔ giá trị đọc được.
+// DFOI-336: kết quả kiểm tra tự động — checklist gọn, lỗi xếp trước, chi tiết đối chiếu mở rộng khi cần.
 export default function PrecheckPanel({ app, rechecking, onRecheck, acknowledged, onAcknowledge }) {
+  const [openKeys, setOpenKeys] = useState({})
+
   const skipped = app.status !== 'PENDING' && !['PASSED', 'NEEDS_REVIEW', 'FAILED'].includes(app.precheck_status)
   const meta = skipped ? { ...getPrecheckMeta(app.precheck_status), label: 'Chưa kiểm tra' } : getPrecheckMeta(app.precheck_status)
-  const MetaIcon = meta.Icon
-  const checks = app.precheck_detail?.checks || []
+  const checks = [...(app.precheck_detail?.checks || [])].sort(
+    (a, b) => (ORDER[a.status] ?? 3) - (ORDER[b.status] ?? 3)
+  )
   const done = ['PASSED', 'NEEDS_REVIEW', 'FAILED'].includes(app.precheck_status)
 
+  const toggle = (key) => setOpenKeys((prev) => ({ ...prev, [key]: !prev[key] }))
+
   return (
-    <div className="pa-docs-section">
-      <div className="pa-box-title" style={{ marginBottom: 8, display: 'flex', alignItems: 'center', gap: 8 }}>
-        <MetaIcon style={{ width: 15, height: 15 }} />
-        <span>Kiểm tra tự động</span>
-        <span className={`status ${meta.cls}`} style={{ fontSize: 10 }}>
+    <section className="pa-section" aria-label="Kiểm tra tự động">
+      <div className="pa-section-head">
+        <h3>Kiểm tra tự động</h3>
+        <span className={`status ${meta.cls}`}>
           <i aria-hidden="true"></i> {meta.label}
         </span>
         {app.status === 'PENDING' && (
-          <button
-            type="button"
-            className="btn secondary"
-            style={{ marginLeft: 'auto', height: 28, fontSize: 11, padding: '4px 8px' }}
-            disabled={rechecking}
-            onClick={onRecheck}
-          >
-            <RefreshCw style={{ width: 12, height: 12 }} /> {rechecking ? 'Đang kiểm tra…' : 'Chạy lại'}
+          <button type="button" className="pa-link-btn" disabled={rechecking} onClick={onRecheck}>
+            <RefreshCw aria-hidden="true" /> {rechecking ? 'Đang kiểm tra…' : 'Chạy lại'}
           </button>
         )}
       </div>
 
       {!done ? (
-        <p style={{ fontSize: 12, color: 'var(--muted)', margin: 0 }}>
+        <p className="pa-muted-note">
           {skipped
             ? 'Hồ sơ này không qua kiểm tra tự động.'
             : 'Hệ thống đang kiểm tra hồ sơ này (thường dưới 1 phút). Bấm “Chạy lại” để kiểm ngay.'}
         </p>
       ) : (
-        <table style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse' }}>
-          <thead>
-            <tr style={{ color: 'var(--muted)', textAlign: 'left' }}>
-              <th style={CELL}>Mục</th>
-              <th style={CELL}>Đối chiếu</th>
-              <th style={CELL}>Đọc được</th>
-              <th style={CELL}>Kết quả</th>
-            </tr>
-          </thead>
-          <tbody>
-            {checks.map((c) => {
-              const Icon = ICON[c.status] || AlertCircle
-              return (
-                <tr key={c.key} style={{ borderTop: '1px solid var(--line)', verticalAlign: 'top' }}>
-                  <td style={{ ...CELL, fontWeight: 500 }}>{c.label}</td>
-                  <td style={CELL}>{c.entered || '—'}</td>
-                  <td style={CELL}>{c.extracted || '—'}</td>
-                  <td style={{ ...CELL, color: COLOR[c.status] }}>
-                    <Icon style={{ width: 13, height: 13, verticalAlign: -2 }} /> {c.reason || 'Đạt'}
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
+        <ul className="pa-checklist">
+          {checks.map((c) => {
+            const Icon = ICON[c.status] || AlertCircle
+            const hasDetail = Boolean(c.entered || c.extracted)
+            const open = Boolean(openKeys[c.key])
+            return (
+              <li key={c.key} className={`pa-check ${c.status === 'PASSED' ? 'ok' : c.status === 'FAILED' ? 'fail' : 'warn'}`}>
+                <button
+                  type="button"
+                  className="pa-check-row"
+                  onClick={() => hasDetail && toggle(c.key)}
+                  aria-expanded={hasDetail ? open : undefined}
+                  disabled={!hasDetail}
+                >
+                  <Icon className="pa-check-icon" aria-hidden="true" />
+                  <span className="pa-check-label">{c.label}</span>
+                  <span className="pa-check-result">{c.reason || 'Đạt'}</span>
+                  {hasDetail && <ChevronDown className={`pa-check-caret ${open ? 'open' : ''}`} aria-hidden="true" />}
+                </button>
+                {hasDetail && open && (
+                  <dl className="pa-check-detail">
+                    <div>
+                      <dt>Đối chiếu</dt>
+                      <dd>{c.entered || '—'}</dd>
+                    </div>
+                    <div>
+                      <dt>Đọc được</dt>
+                      <dd>{c.extracted || '—'}</dd>
+                    </div>
+                  </dl>
+                )}
+              </li>
+            )
+          })}
+        </ul>
       )}
 
-      {app.precheck_at && (
-        <small style={{ color: 'var(--muted)' }}>Kiểm lúc {fmtDate(app.precheck_at)}</small>
-      )}
+      {app.precheck_at && <p className="pa-foot-note">Kiểm lúc {fmtDate(app.precheck_at)}</p>}
 
       {app.status === 'PENDING' && app.precheck_status === 'NEEDS_REVIEW' && (
-        <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12, marginTop: 8 }}>
+        <label className="pa-ack">
           <input type="checkbox" checked={acknowledged} onChange={(e) => onAcknowledge(e.target.checked)} />
           Tôi đã tự đối chiếu các mục “Cần xem tay” (vd tra số CCHN trên trang Cục Quản lý Dược).
         </label>
       )}
-    </div>
+    </section>
   )
 }

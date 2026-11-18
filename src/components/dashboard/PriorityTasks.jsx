@@ -438,7 +438,7 @@ function buildAttentionGroups({
         id,
         category: 'PHARMACIST_APPLICATIONS',
         categoryLabel: 'Đề nghị đổi giá',
-        to: '/pharmacists/suspension?tab=fees',
+        to: '/pricing?tab=fees',
         label: item.label || 'Đề nghị đổi giá',
         statusText: 'Chờ duyệt',
         statusTone: isOverdue ? 'danger' : 'neutral',

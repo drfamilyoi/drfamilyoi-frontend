@@ -1566,9 +1566,9 @@ export default function ReportDetailModal({
                             }}
                           >
                             {assigneeName && assigneeName !== 'Chưa giao' ? (
-                              <strong style={{ fontSize: 13, color: 'var(--ink)' }}>
+                              <span style={{ fontSize: 13, color: 'var(--ink)' }}>
                                 {assigneeName}
-                              </strong>
+                              </span>
                             ) : (
                               <span style={{ fontSize: 13, color: 'var(--muted)' }}>
                                 Chưa giao

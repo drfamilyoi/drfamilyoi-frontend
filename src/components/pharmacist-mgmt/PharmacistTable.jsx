@@ -61,13 +61,6 @@ function TableUserAvatar({ src, portraitPath, name, isSuspended }) {
   )
 }
 
-function formatDate(iso) {
-  if (!iso) return '—'
-  const d = new Date(iso)
-  if (isNaN(d.getTime())) return '—'
-  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`
-}
-
 /**
  * PharmacistTable component
  * Hiển thị danh sách Dược sĩ, chuẩn hóa thiết kế đồng bộ hoàn toàn với UserTable (Quản lý người dùng)
@@ -212,25 +205,24 @@ export default function PharmacistTable({
         <table>
           <thead>
             <tr>
-              <th style={{ width: '25%' }}>DƯỢC SĨ</th>
-              <th style={{ width: '18%' }}>NƠI CÔNG TÁC</th>
-              <th style={{ width: '16%' }}>CHUYÊN MÔN</th>
-              <th style={{ width: '11%' }}>NGÀY THAM GIA</th>
-              <th style={{ width: '11%' }}>TRẠNG THÁI</th>
-              <th style={{ width: '9%', textAlign: 'center' }}>KIỂM DUYỆT VIÊN</th>
+              <th style={{ width: '28%' }}>DƯỢC SĨ</th>
+              <th style={{ width: '21%' }}>NƠI CÔNG TÁC</th>
+              <th style={{ width: '19%' }}>CHUYÊN MÔN</th>
+              <th style={{ width: '12%' }}>TRẠNG THÁI</th>
+              <th style={{ width: '10%', textAlign: 'center' }}>KIỂM DUYỆT VIÊN</th>
               <th style={{ textAlign: 'right', width: '10%', minWidth: 165 }}>THAO TÁC</th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
               <tr>
-                <td colSpan={7} style={{ textAlign: 'center', padding: '36px 0', color: 'var(--muted)' }}>
+                <td colSpan={6} style={{ textAlign: 'center', padding: '36px 0', color: 'var(--muted)' }}>
                   Đang tải danh sách dược sĩ từ máy chủ…
                 </td>
               </tr>
             ) : filtered.length === 0 ? (
               <tr>
-                <td colSpan={7} style={{ textAlign: 'center', padding: '48px 0' }}>
+                <td colSpan={6} style={{ textAlign: 'center', padding: '48px 0' }}>
                   <div className="empty" style={{ height: 'auto', padding: 20 }}>
                     <Stethoscope style={{ width: 36, height: 36, color: 'var(--muted)', opacity: 0.6 }} />
                     <strong style={{ fontSize: 16, margin: '8px 0 4px' }}>Không tìm thấy Dược sĩ</strong>
@@ -271,7 +263,6 @@ export default function PharmacistTable({
                     ? 'Bấm để thu hồi quyền kiểm duyệt chuyên môn'
                     : 'Bấm để cấp quyền kiểm duyệt chuyên môn'
                 const specs = Array.isArray(p.specialties) ? p.specialties : []
-                const createdAt = p.created_at || p.users?.created_at
 
                 // Kiểm tra chứng chỉ bổ trợ / CME quá hạn (kind !== 'CCHN')
                 const nonCchnCreds = Array.isArray(p.pharmacist_credentials)
@@ -318,10 +309,6 @@ export default function PharmacistTable({
 
                     <td className="ut-role" title={specs.join(', ')}>
                       {specs.length > 0 ? specs.join(', ') : 'Dược lâm sàng'}
-                    </td>
-
-                    <td className="ut-cell-muted">
-                      {formatDate(createdAt)}
                     </td>
 
                     <td>
