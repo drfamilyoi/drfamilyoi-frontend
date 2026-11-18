@@ -36,45 +36,66 @@ export function getVnYearString() {
 
 export function formatVnMonthLabel(str) {
   if (!str || typeof str !== 'string') return str
-  // If format is MM/YYYY, e.g. "11/2026"
-  const mmYyyy = str.match(/^(\d{1,2})\/(\d{4})$/)
+  const trimmed = str.trim()
+
+  // If already starts with "Tháng " or "tháng ", e.g. "Tháng 12/2026" -> "12/2026"
+  const thMatch = trimmed.match(/^th[áa]ng\s+(\d{1,2})(?:[/-](\d{4}))?$/i)
+  if (thMatch) {
+    const m = thMatch[1].padStart(2, '0')
+    return thMatch[2] ? `${m}/${thMatch[2]}` : m
+  }
+
+  // If format is MM/YYYY or M/YYYY, e.g. "12/2026", "1/2026"
+  const mmYyyy = trimmed.match(/^(\d{1,2})\/(\d{4})$/)
   if (mmYyyy) {
-    return `Tháng ${Number(mmYyyy[1])}/${mmYyyy[2]}`
+    return `${mmYyyy[1].padStart(2, '0')}/${mmYyyy[2]}`
   }
-  // If format is YYYY-MM
-  const yyyyMm = str.match(/^(\d{4})-(\d{1,2})$/)
+
+  // If format is YYYY-MM, e.g. "2026-12"
+  const yyyyMm = trimmed.match(/^(\d{4})-(\d{1,2})$/)
   if (yyyyMm) {
-    return `Tháng ${Number(yyyyMm[2])}/${yyyyMm[1]}`
+    return `${yyyyMm[2].padStart(2, '0')}/${yyyyMm[1]}`
   }
-  // If contains English month (Jan, January, Nov, November, etc.)
-  return str.replace(
-    /\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\b/gi,
-    (match) => {
-      const lower = match.slice(0, 3).toLowerCase()
-      const map = {
-        jan: 'Tháng 1',
-        feb: 'Tháng 2',
-        mar: 'Tháng 3',
-        apr: 'Tháng 4',
-        may: 'Tháng 5',
-        jun: 'Tháng 6',
-        jul: 'Tháng 7',
-        aug: 'Tháng 8',
-        sep: 'Tháng 9',
-        oct: 'Tháng 10',
-        nov: 'Tháng 11',
-        dec: 'Tháng 12',
-      }
-      return map[lower] || match
-    }
+
+  // If contains English month with year e.g. "Dec 2026", "Dec/2026"
+  const engMonthYear = trimmed.match(
+    /\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\b[,\s/-]+(\d{4})/i
   )
+  if (engMonthYear) {
+    const monthMap = {
+      jan: '01',
+      feb: '02',
+      mar: '03',
+      apr: '04',
+      may: '05',
+      jun: '06',
+      jul: '07',
+      aug: '08',
+      sep: '09',
+      oct: '10',
+      nov: '11',
+      dec: '12',
+    }
+    const m = monthMap[engMonthYear[1].slice(0, 3).toLowerCase()]
+    if (m) {
+      return `${m}/${engMonthYear[2]}`
+    }
+  }
+
+  // If format is "T12/2026" or "T12"
+  const tMatch = trimmed.match(/^T(\d{1,2})\/(\d{4})$/i)
+  if (tMatch) {
+    return `${tMatch[1].padStart(2, '0')}/${tMatch[2]}`
+  }
+
+  return trimmed
 }
 
 export function formatVnDisplayDate(dateStr) {
   if (!dateStr || typeof dateStr !== 'string') return '—'
   const parts = dateStr.slice(0, 10).split('-')
   if (parts.length === 3) return `${parts[2]}/${parts[1]}/${parts[0]}`
-  if (parts.length === 2) return `Tháng ${Number(parts[1])}/${parts[0]}`
+  if (parts.length === 2) return `${parts[1].padStart(2, '0')}/${parts[0]}`
   return formatVnMonthLabel(dateStr)
 }
 

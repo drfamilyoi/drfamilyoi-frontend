@@ -39,7 +39,7 @@ function fmtCompactVnd(n) {
  * DailySeriesChart (RevenueChart.jsx)
  * Biểu đồ đường kép thể hiện số phiên tư vấn (sessions) và doanh thu (revenue) theo ngày trong tháng.
  */
-export function DailySeriesChart({ series, loading, onRetry }) {
+export function DailySeriesChart({ series, loading, onRetry, granularity = 'month' }) {
   const canvasRef = useRef(null)
   const chartRef = useRef(null)
   const styleVersion = 'dashed-line-v1'
@@ -59,7 +59,12 @@ export function DailySeriesChart({ series, loading, onRetry }) {
       chartRef.current.destroy()
     }
 
-    const labels = series.map((d) => formatVnMonthLabel(d.label || fmtShortDate(d.date)))
+    const labels = series.map((d) => {
+      if (granularity === 'month') {
+        return formatVnMonthLabel(d.label || d.date || d.start)
+      }
+      return formatVnMonthLabel(d.label || fmtShortDate(d.date))
+    })
     const hasRevenueSeries = series.some((d) => d.revenue !== null && d.revenue !== undefined)
     const hasPlatformSeries = series.some(
       (d) => d.platform !== null && d.platform !== undefined && Number(d.platform) > 0
@@ -184,16 +189,16 @@ export function DailySeriesChart({ series, loading, onRetry }) {
               title: (items) => {
                 const idx = items[0]?.dataIndex
                 const item = series[idx]
+                if (granularity === 'month') {
+                  return formatVnMonthLabel(item?.fullLabel || item?.label || item?.date || item?.start)
+                }
                 return formatVnMonthLabel(item?.fullLabel || fmtFullDate(item?.date || item?.start))
               },
               label: (context) => {
                 const idx = context.dataIndex
                 const item = series[idx]
-                if (context.dataset.yAxisID === 'yRevenue') {
+                if (context.datasetIndex === 0) {
                   const lines = [` Doanh thu: ${vnd(context.parsed.y)}`]
-                  if (item?.platform !== undefined && item?.platform !== null) {
-                    lines.push(`   · Thực nhận nền tảng: ${vnd(item.platform)}`)
-                  }
                   if (item?.subscription !== undefined && item?.consultationGross !== undefined) {
                     lines.push(
                       `   · Gói: ${vnd(item.subscription)} | Tư vấn: ${vnd(item.consultationGross)}`
@@ -201,15 +206,18 @@ export function DailySeriesChart({ series, loading, onRetry }) {
                   }
                   return lines
                 }
-                const lines = [
-                  ` Phiên tư vấn: ${Number(context.parsed.y || 0).toLocaleString('vi-VN')} phiên`,
-                ]
-                if (item?.completed !== undefined && item?.completed !== null) {
-                  lines.push(
-                    `   · Hoàn thành: ${item.completed ?? 0} | Đang diễn ra: ${item.active ?? 0} | Hủy/Hết hạn: ${(item.cancelled ?? 0) + (item.expired ?? 0)}`
-                  )
+                if (hasSessionsSeries) {
+                  const lines = [
+                    ` Phiên tư vấn: ${Number(context.parsed.y || 0).toLocaleString('vi-VN')} phiên`,
+                  ]
+                  if (item?.completed !== undefined && item?.completed !== null) {
+                    lines.push(
+                      `   · Hoàn thành: ${item.completed ?? 0} | Đang diễn ra: ${item.active ?? 0} | Hủy/Hết hạn: ${(item.cancelled ?? 0) + (item.expired ?? 0)}`
+                    )
+                  }
+                  return lines
                 }
-                return lines
+                return [` Thực nhận nền tảng: ${vnd(context.parsed.y)}`]
               },
             },
           },
@@ -221,7 +229,7 @@ export function DailySeriesChart({ series, loading, onRetry }) {
     return () => {
       chartRef.current?.destroy()
     }
-  }, [series, loading, isError, isEmpty, styleVersion])
+  }, [series, loading, isError, isEmpty, styleVersion, granularity])
 
   if (loading) {
     return <div className="chart-skeleton dash-chart-box" aria-label="Đang tải biểu đồ theo ngày" />
@@ -274,31 +282,93 @@ const METHOD_NAMES = {
 
 const PIE_PALETTE = ['#1a391a', '#39713b', '#6d9b6f', '#9fc0a0', '#c4d8c5']
 
+function computeMethodPercentages(items, totalAmount, totalCount) {
+  if (!Array.isArray(items) || items.length === 0) return []
+  if (items.length === 1) return ['100']
+
+  const rawPcts = items.map((m) => {
+    const amt = Number(m?.amount || 0)
+    const cnt = Number(m?.count || 0)
+    if (totalAmount > 0) return (amt / totalAmount) * 100
+    if (totalCount > 0) return (cnt / totalCount) * 100
+    return 0
+  })
+
+  // Tính theo đơn vị 0.1% (tổng = 1000). Mỗi cổng có phát sinh đều tối thiểu 0.1% (1 đơn vị)
+  // và không cổng nào hiển thị 100% khi có từ 2 cổng trở lên.
+  const tenths = rawPcts.map((p) => (p > 0 ? Math.max(1, Math.round(p * 10)) : 0))
+  let diff = 1000 - tenths.reduce((a, b) => a + b, 0)
+
+  let guard = 0
+  while (diff !== 0 && guard < 1000) {
+    guard++
+    if (diff < 0) {
+      let maxIdx = -1
+      for (let i = 0; i < tenths.length; i++) {
+        if (tenths[i] > 1 && (maxIdx === -1 || tenths[i] > tenths[maxIdx])) {
+          maxIdx = i
+        }
+      }
+      if (maxIdx === -1) break
+      tenths[maxIdx] -= 1
+      diff += 1
+    } else {
+      let bestIdx = 0
+      let bestRem = -Infinity
+      for (let i = 0; i < tenths.length; i++) {
+        const rem = rawPcts[i] * 10 - tenths[i]
+        if (rem > bestRem) {
+          bestRem = rem
+          bestIdx = i
+        }
+      }
+      tenths[bestIdx] += 1
+      diff -= 1
+    }
+  }
+
+  return tenths.map((t) => (t / 10).toFixed(1))
+}
+
 /**
  * PaymentMethodsChart
- * Biểu đồ tròn (doughnut) thể hiện tỷ trọng phương thức thanh toán kèm bảng chú giải số lượng và %.
+ * Biểu đồ tròn (doughnut) thể hiện tỷ trọng phương thức thanh toán theo cổng thanh toán.
  */
 export function PaymentMethodsChart({ methods, loading, onRetry, monthLabel }) {
   const canvasRef = useRef(null)
   const chartRef = useRef(null)
 
   const isError = !loading && methods === null
-  const totalCount = Array.isArray(methods)
-    ? methods.reduce((sum, m) => sum + Number(m?.count || 0), 0)
-    : 0
-  const isEmpty = !loading && Array.isArray(methods) && (methods.length === 0 || totalCount === 0)
+  const validMethods = Array.isArray(methods)
+    ? methods.filter((m) => Number(m?.amount || 0) > 0 || (Number(m?.amount || 0) === 0 && Number(m?.count || 0) > 0))
+    : []
+  const hasPositiveAmount = validMethods.some((m) => Number(m?.amount || 0) > 0)
+  const displayMethods = hasPositiveAmount
+    ? validMethods.filter((m) => Number(m?.amount || 0) > 0)
+    : validMethods
+
+  const totalCount = displayMethods.reduce((sum, m) => sum + Number(m?.count || 0), 0)
+  const totalAmount = displayMethods.reduce((sum, m) => sum + Number(m?.amount || 0), 0)
+  const pctList = computeMethodPercentages(displayMethods, totalAmount, totalCount)
+
+  const isEmpty =
+    !loading &&
+    Array.isArray(methods) &&
+    (displayMethods.length === 0 || (totalCount === 0 && totalAmount === 0))
 
   useEffect(() => {
-    if (loading || isError || isEmpty || !Array.isArray(methods) || !canvasRef.current) return
+    if (loading || isError || isEmpty || displayMethods.length === 0 || !canvasRef.current) return
     const ctx = canvasRef.current.getContext('2d')
 
     if (chartRef.current) {
       chartRef.current.destroy()
     }
 
-    const labels = methods.map((m) => METHOD_NAMES[m.method] || m.method || 'Khác')
-    const counts = methods.map((m) => Number(m.count || 0))
-    const bgColors = methods.map((_, idx) => PIE_PALETTE[idx % PIE_PALETTE.length])
+    const labels = displayMethods.map((m) => METHOD_NAMES[m.method] || m.method || 'Khác')
+    const sliceValues = displayMethods.map((m) =>
+      totalAmount > 0 ? Number(m.amount || 0) : Number(m.count || 0)
+    )
+    const bgColors = displayMethods.map((_, idx) => PIE_PALETTE[idx % PIE_PALETTE.length])
     const animDuration = prefersReducedMotion() ? 0 : 240
 
     chartRef.current = new Chart(ctx, {
@@ -307,7 +377,7 @@ export function PaymentMethodsChart({ methods, loading, onRetry, monthLabel }) {
         labels,
         datasets: [
           {
-            data: counts,
+            data: sliceValues,
             backgroundColor: bgColors,
             borderColor: '#ffffff',
             borderWidth: 2,
@@ -335,10 +405,10 @@ export function PaymentMethodsChart({ methods, loading, onRetry, monthLabel }) {
               },
               label: (context) => {
                 const idx = context.dataIndex
-                const item = methods[idx]
-                const count = Number(item?.count || 0)
-                const pct = totalCount > 0 ? ((count / totalCount) * 100).toFixed(1) : '0.0'
-                return ` ${count.toLocaleString('vi-VN')} giao dịch (${pct}%) · ${vnd(item?.amount ?? 0)}`
+                const item = displayMethods[idx]
+                const amount = Number(item?.amount || 0)
+                const pct = pctList[idx] || '0.0'
+                return ` ${vnd(amount)} (${pct}%)`
               },
             },
           },
@@ -349,7 +419,7 @@ export function PaymentMethodsChart({ methods, loading, onRetry, monthLabel }) {
     return () => {
       chartRef.current?.destroy()
     }
-  }, [methods, loading, isError, isEmpty, totalCount, monthLabel])
+  }, [displayMethods, pctList, loading, isError, isEmpty, totalCount, totalAmount, monthLabel])
 
   if (loading) {
     return <div className="chart-skeleton dash-chart-box" aria-label="Đang tải biểu đồ phương thức thanh toán" />
@@ -372,17 +442,18 @@ export function PaymentMethodsChart({ methods, loading, onRetry, monthLabel }) {
     return (
       <div className="dash-block-state">
         <p>
-          Chưa có giao dịch thanh toán thành công trong {monthLabel || 'tháng này'}.
+          Chưa có giao dịch thanh toán thành công trong {monthLabel || 'kỳ này'}.
         </p>
       </div>
     )
   }
 
-  const summaryText = `Biểu đồ phương thức thanh toán trong ${monthLabel || 'tháng này'} gồm ${totalCount.toLocaleString('vi-VN')} giao dịch: ${methods
-    .map((m) => {
+  const summaryText = `Biểu đồ phương thức thanh toán trong ${monthLabel || 'kỳ này'} (${vnd(totalAmount)}): ${displayMethods
+    .map((m, idx) => {
       const name = METHOD_NAMES[m.method] || m.method
-      const pct = ((Number(m.count || 0) / totalCount) * 100).toFixed(1)
-      return `${name} ${m.count} giao dịch (${pct}%)`
+      const amount = Number(m.amount || 0)
+      const pct = pctList[idx] || '0.0'
+      return `${name} ${vnd(amount)} (${pct}%)`
     })
     .join(', ')}.`
 
@@ -393,10 +464,10 @@ export function PaymentMethodsChart({ methods, loading, onRetry, monthLabel }) {
         <canvas ref={canvasRef} role="img" aria-label={summaryText} />
       </div>
       <ul className="dash-pie-legend" aria-label="Chú giải phương thức thanh toán">
-        {methods.map((m, idx) => {
+        {displayMethods.map((m, idx) => {
           const name = METHOD_NAMES[m.method] || m.method || 'Khác'
-          const count = Number(m.count || 0)
-          const pct = totalCount > 0 ? ((count / totalCount) * 100).toFixed(1) : '0.0'
+          const amount = Number(m.amount || 0)
+          const pct = pctList[idx] || '0.0'
           const color = PIE_PALETTE[idx % PIE_PALETTE.length]
           return (
             <li key={m.method || idx} className="dash-pie-legend-item">
@@ -404,11 +475,9 @@ export function PaymentMethodsChart({ methods, loading, onRetry, monthLabel }) {
               <div className="dash-pie-meta">
                 <div className="dash-pie-row">
                   <strong>{name}</strong>
-                  <span>
-                    {count.toLocaleString('vi-VN')} ({pct}%)
-                  </span>
+                  <span>{pct}%</span>
                 </div>
-                <small>{vnd(m.amount ?? 0)}</small>
+                <small>{vnd(amount)}</small>
               </div>
             </li>
           )
@@ -422,7 +491,7 @@ export function PaymentMethodsChart({ methods, loading, onRetry, monthLabel }) {
  * WeekdaySessionsChart
  * Biểu đồ cột thể hiện số phiên tư vấn theo thứ trong tuần (T2 - CN) kèm khoảng ngày cụ thể.
  */
-export function WeekdaySessionsChart({ data, loading, onRetry, dateRangeLabel }) {
+export function WeekdaySessionsChart({ data, loading, onRetry, dateRangeLabel, granularity = 'week' }) {
   const canvasRef = useRef(null)
   const chartRef = useRef(null)
 
@@ -441,7 +510,12 @@ export function WeekdaySessionsChart({ data, loading, onRetry, dateRangeLabel })
       chartRef.current.destroy()
     }
 
-    const labels = data.map((d) => formatVnMonthLabel(d.label || d.weekday))
+    const labels = data.map((d) => {
+      if (granularity === 'month') {
+        return formatVnMonthLabel(d.label || d.start || d.weekday)
+      }
+      return formatVnMonthLabel(d.label || d.weekday)
+    })
     const values = data.map((d) => Number(d.total ?? d.sessions ?? d.completed ?? 0))
     const animDuration = prefersReducedMotion() ? 0 : 240
 
@@ -487,11 +561,14 @@ export function WeekdaySessionsChart({ data, loading, onRetry, dateRangeLabel })
                 const idx = items[0]?.dataIndex
                 const item = data[idx]
                 const raw = item?.label || item?.weekday || items[0]?.label
+                if (granularity === 'month') {
+                  return formatVnMonthLabel(raw || item?.start)
+                }
                 const name =
                   weekdayFullNames[raw] ||
                   (item?.start
                     ? `${formatVnMonthLabel(raw)} (${fmtFullDate(item.start)})`
-                    : `Kỳ: ${formatVnMonthLabel(raw)}`)
+                    : formatVnMonthLabel(raw))
                 return dateRangeLabel ? `${name} · ${dateRangeLabel}` : name
               },
               label: (context) => {
@@ -539,7 +616,7 @@ export function WeekdaySessionsChart({ data, loading, onRetry, dateRangeLabel })
     return () => {
       chartRef.current?.destroy()
     }
-  }, [data, loading, isError, isEmpty, dateRangeLabel])
+  }, [data, loading, isError, isEmpty, dateRangeLabel, granularity])
 
   if (loading) {
     return <div className="chart-skeleton dash-chart-box" aria-label="Đang tải biểu đồ phiên theo thứ" />

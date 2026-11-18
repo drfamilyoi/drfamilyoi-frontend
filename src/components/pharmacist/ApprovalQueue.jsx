@@ -9,6 +9,8 @@ import {
   getPrecheckMeta,
 } from './approvalUtils'
 
+const STATUS_PRIORITY = { PENDING: 0, CHANGES_REQUESTED: 1, APPROVED: 2, REJECTED: 3 }
+
 export default function ApprovalQueue({
   visible,
   loading,
@@ -20,6 +22,11 @@ export default function ApprovalQueue({
   readyOnly,
   onReadyOnlyChange,
 }) {
+  // Hồ sơ cần xử lý (Chờ duyệt, Cần bổ sung) lên trước; giữ thứ tự gốc trong cùng nhóm.
+  const sortedVisible = [...visible].sort(
+    (a, b) => (STATUS_PRIORITY[a.status] ?? 4) - (STATUS_PRIORITY[b.status] ?? 4)
+  )
+
   return (
     <aside className="pa-queue">
       <div className="pa-queue-search">
@@ -32,7 +39,7 @@ export default function ApprovalQueue({
             onChange={(e) => onSearchChange(e.target.value)}
           />
         </div>
-        <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12, marginTop: 6 }}>
+        <label className="pa-queue-filter">
           <input type="checkbox" checked={readyOnly} onChange={(e) => onReadyOnlyChange(e.target.checked)} />
           Chỉ hồ sơ sẵn sàng duyệt
         </label>
@@ -51,12 +58,14 @@ export default function ApprovalQueue({
             </p>
           </div>
         ) : (
-          visible.map((app) => {
+          sortedVisible.map((app) => {
             const m = getStatusMeta(app.status)
             const name = getAppName(app)
             const workplace = getAppWorkplace(app)
             const shortDate = fmtShortDate(app.created_at || app.submittedAt)
             const isActive = selectedId === app.id
+            const missing = app.status === 'PENDING' ? countMissingDocs(app) : 0
+            const precheck = app.status === 'PENDING' ? getPrecheckMeta(app.precheck_status) : null
 
             return (
               <button
@@ -69,25 +78,17 @@ export default function ApprovalQueue({
                   {initials(name)}
                 </div>
                 <div className="pa-queue-info">
-                  <span style={{ display: 'block', fontSize: 13, fontWeight: 500, color: 'var(--ink)' }}>
-                    {name}
-                  </span>
+                  <strong>{name}</strong>
                   <small>{workplace !== '—' ? workplace : 'Dược sĩ tự do'}</small>
-                  {app.status === 'PENDING' && (
-                    <small style={{ display: 'block' }}>
-                      <span className={`status ${getPrecheckMeta(app.precheck_status).cls}`} style={{ fontSize: 10 }}>
-                        <i aria-hidden="true"></i> {getPrecheckMeta(app.precheck_status).label}
-                      </span>
-                      {countMissingDocs(app) > 0 && (
-                        <span style={{ color: 'var(--red)', marginLeft: 6 }}>Thiếu {countMissingDocs(app)} tệp</span>
-                      )}
+                  {precheck && (
+                    <small className="pa-queue-flag">
+                      {precheck.label}
+                      {missing > 0 && ` · Thiếu ${missing} tệp`}
                     </small>
                   )}
                 </div>
                 <div className="pa-queue-meta-col">
-                  <span className={`status ${m.cls}`} style={{ fontSize: 10 }}>
-                    <i aria-hidden="true"></i> {m.label}
-                  </span>
+                  <span className={`pa-dot ${m.cls}`} title={m.label} aria-label={m.label} />
                   {shortDate && <span className="pa-queue-time">{shortDate}</span>}
                 </div>
               </button>

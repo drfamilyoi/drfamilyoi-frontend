@@ -3,9 +3,12 @@ import { RefreshCcw } from 'lucide-react'
 import {
   getAdminDrugs,
   getAdminReports,
+  getConsultationPayments,
   getDashboard,
   getDashboardRevenue,
   getDashboardSessions,
+  getInvoices,
+  getPayments,
   getPharmacistApplications,
   getPharmacists,
 } from '../services/api'
@@ -18,14 +21,13 @@ import {
   WeekdaySessionsChart,
 } from '../components/dashboard/RevenueChart'
 import {
-  formatGrowthBadge,
   formatVnDisplayDate,
+  formatVnMonthLabel,
   getVnTodayString,
   getVnYearMonthString,
   getVnYearString,
 } from '../components/dashboard/timeFilterUtils'
 import NeedsAttentionTable from '../components/dashboard/PriorityTasks'
-import FinanceSummary from '../components/dashboard/FinanceSummary'
 
 function fmtNumber(n) {
   if (n === null || n === undefined) return '—'
@@ -38,28 +40,6 @@ function fmtGrowthShort(pct) {
   if (Number.isNaN(num)) return '—'
   const sign = num >= 0 ? '+' : '−'
   return `${sign}${Math.abs(num).toLocaleString('vi-VN', { maximumFractionDigits: 1 })}%`
-}
-
-function getToneStyle(tone) {
-  if (tone === 'positive') {
-    return {
-      backgroundColor: '#edf7ee',
-      color: '#1a591d',
-      borderColor: '#c8e6c9',
-    }
-  }
-  if (tone === 'negative') {
-    return {
-      backgroundColor: '#fef2f2',
-      color: '#991b1b',
-      borderColor: '#fecaca',
-    }
-  }
-  return {
-    backgroundColor: 'var(--pale)',
-    color: 'var(--forest)',
-    borderColor: 'var(--line)',
-  }
 }
 
 function fmtUtcDate(d) {
@@ -116,8 +96,8 @@ function getVnPeriodMeta(dailySeries, updatedAt) {
     weekStart,
     weekEnd,
     weekRangeLabel: `${weekStart} – ${weekEnd}`,
-    monthText: `tháng ${monthNum}/${year}`,
-    monthBadge: `Tháng ${monthNum}/${year}`,
+    monthText: `${monthNum}/${year}`,
+    monthBadge: `${String(monthNum).padStart(2, '0')}/${year}`,
   }
 }
 
@@ -153,6 +133,296 @@ function extractList(res, key) {
 // Cache trong bộ nhớ giúp hiển thị tức thì (0ms) khi quay lại trang Tổng quan
 let cachedDashboardState = null
 
+async function fetchAllPaymentPages(fetchFn, baseParams = {}) {
+  let first
+  let pageSize = 50
+  try {
+    first = await fetchFn({ ...baseParams, page: 0, size: pageSize })
+  } catch {
+    pageSize = 20
+    first = await fetchFn({ ...baseParams, page: 0, size: pageSize }).catch(() => null)
+  }
+  if (!first) return null
+
+  const items = [...extractList(first)]
+  const totalPages = Math.min(Number(first?.totalPages || 1), 15)
+  if (totalPages > 1) {
+    const restPromises = []
+    for (let p = 1; p < totalPages; p++) {
+      restPromises.push(fetchFn({ ...baseParams, page: p, size: pageSize }).catch(() => null))
+    }
+    const restResults = await Promise.all(restPromises)
+    for (const res of restResults) {
+      if (res) items.push(...extractList(res))
+    }
+  }
+  return items
+}
+
+async function fetchPaymentSources() {
+  const [subscriptions, consultations, invoices] = await Promise.all([
+    fetchAllPaymentPages(getPayments, { status: 'PAID' }),
+    fetchAllPaymentPages(getConsultationPayments, {}),
+    fetchAllPaymentPages(getInvoices, {}),
+  ])
+  return { subscriptions, consultations, invoices }
+}
+
+function normalizeGatewayKey(raw, fallback = 'UNKNOWN') {
+  const s = String(raw || '').trim().toUpperCase()
+  if (!s) return fallback
+  if (s.includes('VNPAY')) return 'VNPAY'
+  if (s.includes('MOMO')) return 'MOMO'
+  if (s.includes('PAYOS')) return 'PAYOS'
+  if (s.includes('VIETQR')) return 'VIETQR'
+  if (s.includes('BANK')) return 'BANK_TRANSFER'
+  if (s.includes('WALLET')) return 'WALLET'
+  return s
+}
+
+function toVnBucketKey(isoDate, granularity = 'month') {
+  if (!isoDate) return ''
+  const raw = String(isoDate).trim()
+  if (granularity === 'year') {
+    const yMatch = raw.match(/^(\d{4})/)
+    if (yMatch && raw.length <= 10) return yMatch[1]
+  } else {
+    const ymMatch = raw.match(/^(\d{4}-\d{2})$/)
+    if (ymMatch) return ymMatch[1]
+  }
+  const d = new Date(raw)
+  if (Number.isNaN(d.getTime())) {
+    return granularity === 'year' ? raw.slice(0, 4) : raw.slice(0, 7)
+  }
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  })
+    .format(d)
+    .split('-')
+  return granularity === 'year' ? parts[0] : `${parts[0]}-${parts[1]}`
+}
+
+function extractBucketKey(b, granularity = 'month') {
+  const start = String(b?.start || '').trim()
+  const label = String(b?.label || '').trim()
+  if (granularity === 'year') {
+    const mStart = start.match(/^(\d{4})/)
+    if (mStart) return mStart[1]
+    const mLabel = label.match(/(\d{4})/)
+    if (mLabel) return mLabel[1]
+    return start || label
+  }
+  const ymStart = start.match(/^(\d{4}-\d{2})/)
+  if (ymStart) return ymStart[1]
+  const mmYyyy = label.match(/^(\d{1,2})\/(\d{4})$/)
+  if (mmYyyy) return `${mmYyyy[2]}-${mmYyyy[1].padStart(2, '0')}`
+  return start.slice(0, 7)
+}
+
+/**
+ * Đồng bộ bảng/biểu đồ Phương thức thanh toán với đúng cửa sổ thời gian và tổng doanh thu
+ * của biểu đồ Doanh thu (`revenueFiltered`), gom cả giao dịch Gói (Subscription) và Tư vấn (Consultation).
+ */
+function buildSyncedPaymentMethods({
+  revenueFiltered,
+  rawDashboardMethods,
+  paymentSources,
+  currentYearMonth,
+  currentYear,
+}) {
+  const buckets = Array.isArray(revenueFiltered?.buckets) ? revenueFiltered.buckets : []
+  if (buckets.length === 0) {
+    return Array.isArray(rawDashboardMethods) ? rawDashboardMethods : null
+  }
+
+  const granularity = revenueFiltered?.granularity || 'month'
+  const gatewayMap = new Map()
+
+  const addGateway = (methodKey, count, amount) => {
+    const amt = Number(amount || 0)
+    const cnt = Number(count || 0)
+    if (amt <= 0) return
+    const key = normalizeGatewayKey(methodKey, 'VNPAY')
+    const cur = gatewayMap.get(key) || { method: key, count: 0, amount: 0 }
+    cur.count += Math.max(1, cnt)
+    cur.amount += amt
+    gatewayMap.set(key, cur)
+  }
+
+  const consultByBucket = new Map()
+  const seenConsultIds = new Set()
+  if (Array.isArray(paymentSources?.consultations)) {
+    for (const p of paymentSources.consultations) {
+      const uid = p?.id || p?.reference
+      if (uid) seenConsultIds.add(String(uid))
+      const status = String(p?.status || '').toUpperCase()
+      if (status !== 'SETTLED' && status !== 'PAID') continue
+      const bKey = toVnBucketKey(
+        p?.settled_at || p?.settledAt || p?.paid_at || p?.paidAt || p?.created_at || p?.createdAt,
+        granularity
+      )
+      if (!bKey) continue
+      const arr = consultByBucket.get(bKey) || []
+      arr.push(p)
+      consultByBucket.set(bKey, arr)
+    }
+  }
+
+  const subByBucket = new Map()
+  const seenSubIds = new Set()
+  if (Array.isArray(paymentSources?.subscriptions)) {
+    for (const p of paymentSources.subscriptions) {
+      const status = String(p?.status || '').toUpperCase()
+      const purpose = String(p?.purpose || 'SUBSCRIPTION').toUpperCase()
+      const isConsultRecord =
+        purpose === 'CONSULTATION' ||
+        (!p?.package && Boolean(p?.patient || p?.pharmacist || p?.session_id || p?.booking_id))
+      if (status !== 'PAID' || isConsultRecord) continue
+      const uid = p?.id || p?.reference
+      if (uid && (seenSubIds.has(String(uid)) || seenConsultIds.has(String(uid)))) continue
+      if (uid) seenSubIds.add(String(uid))
+      const bKey = toVnBucketKey(p?.paid_at || p?.paidAt || p?.created_at || p?.createdAt, granularity)
+      if (!bKey) continue
+      const arr = subByBucket.get(bKey) || []
+      arr.push(p)
+      subByBucket.set(bKey, arr)
+    }
+  }
+
+  const invoicesByBucket = new Map()
+  if (Array.isArray(paymentSources?.invoices)) {
+    for (const inv of paymentSources.invoices) {
+      const bKey = toVnBucketKey(
+        inv?.details?.paidAt || inv?.issued_at || inv?.issuedAt,
+        granularity
+      )
+      if (!bKey) continue
+      const arr = invoicesByBucket.get(bKey) || []
+      arr.push(inv)
+      invoicesByBucket.set(bKey, arr)
+    }
+  }
+
+  const rawDashList = Array.isArray(rawDashboardMethods) ? rawDashboardMethods : []
+  const rawDashSum = rawDashList.reduce((s, m) => s + Number(m?.amount || 0), 0)
+
+  for (const b of buckets) {
+    const key = extractBucketKey(b, granularity)
+    const expectedSub = Number(b?.subscription || 0)
+    const expectedConsult = Number(b?.consultationGross || 0)
+
+    // 1. Doanh thu Gói (Subscription) trong bucket
+    if (expectedSub > 0) {
+      const subList = subByBucket.get(key) || []
+      const subListSum = subList.reduce(
+        (s, p) => s + Number(p?.amount ?? p?.amount_vnd ?? p?.amountVnd ?? 0),
+        0
+      )
+      const isCurrentBucket =
+        (granularity === 'month' && key === currentYearMonth) ||
+        (granularity === 'year' && key === currentYear)
+
+      let matchedSub = 0
+      if (isCurrentBucket && (subListSum !== expectedSub) && rawDashSum === expectedSub) {
+        for (const m of rawDashList) {
+          addGateway(m.method, Number(m.count || 0), Number(m.amount || 0))
+        }
+        matchedSub = rawDashSum
+      } else {
+        for (const p of subList) {
+          const rawAmt = Number(p?.amount ?? p?.amount_vnd ?? p?.amountVnd ?? 0)
+          const remaining = Math.max(0, expectedSub - matchedSub)
+          const amt = Math.min(rawAmt, remaining)
+          if (amt <= 0) continue
+          const gw = normalizeGatewayKey(p?.gateway || p?.method || p?.payment_method, 'VNPAY')
+          addGateway(gw, 1, amt)
+          matchedSub += amt
+        }
+      }
+
+      if (matchedSub < expectedSub) {
+        const subGap = expectedSub - matchedSub
+        const defaultGw =
+          rawDashList.length > 0 ? normalizeGatewayKey(rawDashList[0].method, 'VNPAY') : 'VNPAY'
+        addGateway(defaultGw, 1, subGap)
+      }
+    }
+
+    // 2. Doanh thu Tư vấn (Consultation Gross) trong bucket
+    if (expectedConsult > 0) {
+      const cList = consultByBucket.get(key) || []
+      const settledList = cList.filter((p) => String(p?.status || '').toUpperCase() === 'SETTLED')
+      const settledSum = settledList.reduce(
+        (s, p) => s + Number(p?.amount ?? p?.amount_vnd ?? p?.amountVnd ?? 0),
+        0
+      )
+      const allCSum = cList.reduce(
+        (s, p) => s + Number(p?.amount ?? p?.amount_vnd ?? p?.amountVnd ?? 0),
+        0
+      )
+
+      const chosenC =
+        settledSum === expectedConsult ||
+        (settledSum > 0 && Math.abs(settledSum - expectedConsult) <= Math.abs(allCSum - expectedConsult))
+          ? settledList
+          : cList
+
+      const defaultGw =
+        rawDashList.length > 0 ? normalizeGatewayKey(rawDashList[0].method, 'VNPAY') : 'VNPAY'
+
+      let matchedConsult = 0
+      if (chosenC.length > 0) {
+        for (const p of chosenC) {
+          const rawAmt = Number(p?.amount ?? p?.amount_vnd ?? p?.amountVnd ?? 0)
+          const remaining = Math.max(0, expectedConsult - matchedConsult)
+          const amt = Math.min(rawAmt, remaining)
+          if (amt <= 0) continue
+          const gw = normalizeGatewayKey(
+            p?.gateway || p?.method || p?.payment_method,
+            defaultGw
+          )
+          addGateway(gw, 1, amt)
+          matchedConsult += amt
+        }
+      } else {
+        const invList = invoicesByBucket.get(key) || []
+        for (const inv of invList) {
+          const rawAmt = Number(inv?.details?.amountPaidVnd ?? inv?.details?.feeVnd ?? 0)
+          const remaining = Math.max(0, expectedConsult - matchedConsult)
+          const amt = Math.min(rawAmt, remaining)
+          if (amt <= 0) continue
+          const gw = normalizeGatewayKey(inv?.details?.gateway, defaultGw)
+          addGateway(gw, 1, amt)
+          matchedConsult += amt
+        }
+      }
+
+      if (matchedConsult < expectedConsult) {
+        const consultGap = expectedConsult - matchedConsult
+        addGateway(defaultGw, 1, consultGap)
+      }
+    }
+  }
+
+  const expectedGrandTotal = Number(
+    revenueFiltered?.total ??
+      buckets.reduce((s, b) => s + Number(b?.total || 0), 0)
+  )
+  const currentTotal = Array.from(gatewayMap.values()).reduce((s, m) => s + m.amount, 0)
+  if (expectedGrandTotal > currentTotal) {
+    const defaultGw =
+      rawDashList.length > 0 ? normalizeGatewayKey(rawDashList[0].method, 'VNPAY') : 'VNPAY'
+    addGateway(defaultGw, 1, expectedGrandTotal - currentTotal)
+  }
+
+  return Array.from(gatewayMap.values())
+    .filter((m) => m.amount > 0)
+    .sort((a, b) => b.amount - a.amount)
+}
+
 async function fetchQueueSources() {
   const [drugsRes, reportsRes, appsRes, pharmacistsRes] = await Promise.all([
     getAdminDrugs({ page: 1, size: 100 }).catch(() => null),
@@ -176,6 +446,14 @@ async function fetchQueueSources() {
  */
 export default function Dashboard({ navigate }) {
   const [data, setData] = useState(() => cachedDashboardState?.data ?? null)
+  const [paymentSources, setPaymentSources] = useState(
+    () =>
+      cachedDashboardState?.paymentSources ?? {
+        subscriptions: null,
+        consultations: null,
+        invoices: null,
+      }
+  )
   const [queueSources, setQueueSources] = useState(
     () =>
       cachedDashboardState?.queueSources ?? {
@@ -199,11 +477,17 @@ export default function Dashboard({ navigate }) {
   const [sessionAnchor, setSessionAnchor] = useState(() => getVnTodayString())
   const [sessionsFiltered, setSessionsFiltered] = useState(null)
   const [sessionsFilterLoading, setSessionsFilterLoading] = useState(false)
+  const [monthlySessions, setMonthlySessions] = useState(
+    () => cachedDashboardState?.monthlySessions ?? null
+  )
 
   const [revenueGranularity, setRevenueGranularity] = useState('month')
   const [revenueAnchor, setRevenueAnchor] = useState(() => getVnYearMonthString())
   const [revenueFiltered, setRevenueFiltered] = useState(null)
   const [revenueFilterLoading, setRevenueFilterLoading] = useState(false)
+  const [monthlyRevenue, setMonthlyRevenue] = useState(
+    () => cachedDashboardState?.monthlyRevenue ?? null
+  )
 
   // Chuẩn hóa và bảo đảm anchor luôn hợp lệ YYYY-MM-DD theo quy định GET /admin/dashboard/sessions
   const cleanSessionAnchor = useMemo(() => {
@@ -353,8 +637,74 @@ export default function Dashboard({ navigate }) {
         setQueueLoading(false)
       })
 
-    await Promise.allSettled([dashPromise, queuePromise])
-  }, [])
+    const paymentPromise = fetchPaymentSources().then((pSources) => {
+      setPaymentSources(pSources)
+      cachedDashboardState = {
+        ...(cachedDashboardState || {}),
+        paymentSources: pSources,
+      }
+    })
+
+    const revPromise = getDashboardRevenue({
+      granularity: revenueGranularity,
+      anchor: cleanRevenueAnchor,
+    })
+      .then((res) => {
+        if (res && Array.isArray(res.buckets)) {
+          setRevenueFiltered(res)
+          if (revenueGranularity === 'month' && cleanRevenueAnchor === currentYearMonth) {
+            setMonthlyRevenue(res)
+            cachedDashboardState = {
+              ...(cachedDashboardState || {}),
+              monthlyRevenue: res,
+            }
+          }
+        }
+      })
+      .catch(() => {})
+
+    const monthlySesPromise = getDashboardSessions({
+      granularity: 'month',
+      anchor: todayVn,
+    })
+      .then((res) => {
+        if (res && Array.isArray(res.buckets)) {
+          setMonthlySessions(res)
+          cachedDashboardState = {
+            ...(cachedDashboardState || {}),
+            monthlySessions: res,
+          }
+        }
+      })
+      .catch(() => {})
+
+    const monthlyRevPromise =
+      revenueGranularity === 'month' && cleanRevenueAnchor === currentYearMonth
+        ? Promise.resolve()
+        : getDashboardRevenue({
+            granularity: 'month',
+            anchor: currentYearMonth,
+          })
+            .then((res) => {
+              if (res && Array.isArray(res.buckets)) {
+                setMonthlyRevenue(res)
+                cachedDashboardState = {
+                  ...(cachedDashboardState || {}),
+                  monthlyRevenue: res,
+                }
+              }
+            })
+            .catch(() => {})
+
+    await Promise.allSettled([
+      dashPromise,
+      queuePromise,
+      paymentPromise,
+      revPromise,
+      monthlySesPromise,
+      monthlyRevPromise,
+    ])
+  }, [revenueGranularity, cleanRevenueAnchor, currentYearMonth, todayVn])
 
   useEffect(() => {
     let active = true
@@ -395,10 +745,51 @@ export default function Dashboard({ navigate }) {
         if (active) setQueueLoading(false)
       })
 
+    fetchPaymentSources().then((pSources) => {
+      if (!active) return
+      setPaymentSources(pSources)
+      cachedDashboardState = {
+        ...(cachedDashboardState || {}),
+        paymentSources: pSources,
+      }
+    })
+
+    getDashboardSessions({
+      granularity: 'month',
+      anchor: todayVn,
+    })
+      .then((res) => {
+        if (!active) return
+        if (res && Array.isArray(res.buckets)) {
+          setMonthlySessions(res)
+          cachedDashboardState = {
+            ...(cachedDashboardState || {}),
+            monthlySessions: res,
+          }
+        }
+      })
+      .catch(() => {})
+
+    getDashboardRevenue({
+      granularity: 'month',
+      anchor: currentYearMonth,
+    })
+      .then((res) => {
+        if (!active) return
+        if (res && Array.isArray(res.buckets)) {
+          setMonthlyRevenue(res)
+          cachedDashboardState = {
+            ...(cachedDashboardState || {}),
+            monthlyRevenue: res,
+          }
+        }
+      })
+      .catch(() => {})
+
     return () => {
       active = false
     }
-  }, [])
+  }, [todayVn, currentYearMonth])
 
   const cards = data?.cards || {}
   const patientsCard = cards.patients
@@ -412,7 +803,7 @@ export default function Dashboard({ navigate }) {
     [data?.dailySeries, updatedAt]
   )
 
-  // Mô tả phụ (sub description) ngắn gọn, rõ nghĩa cho 4 thẻ số ở Hàng 1
+  // Mô tả phụ (sub description) ngắn gọn, rõ nghĩa cho 4 thẻ số ở Hàng 1 (so sánh theo tháng)
   const patientsDetail =
     patientsCard?.newThisMonth !== undefined && patientsCard?.newThisMonth !== null
       ? `+${fmtNumber(patientsCard.newThisMonth)} đăng ký mới tháng này`
@@ -423,39 +814,85 @@ export default function Dashboard({ navigate }) {
       ? `${fmtNumber(pharmacistsCard.onDuty)} dược sĩ đang trực tuyến`
       : 'Đang trực tuyến: —'
 
-  const activeSessionsTotal = sessionsFiltered?.total ?? sessionsCard?.total
+  const monthlySessionStats = useMemo(() => {
+    const source =
+      sessionGranularity === 'month' &&
+      cleanSessionAnchor.slice(0, 7) === currentYearMonth &&
+      sessionsFiltered
+        ? sessionsFiltered
+        : monthlySessions
+    const buckets = source?.buckets
+    if (Array.isArray(buckets) && buckets.length >= 2) {
+      const currB = buckets[buckets.length - 1]
+      const prevB = buckets[buckets.length - 2]
+      const curr = Number(currB?.sessions ?? currB?.total ?? currB?.completed ?? 0)
+      const prev = Number(prevB?.sessions ?? prevB?.total ?? prevB?.completed ?? 0)
+      const growthPct = prev > 0 ? ((curr - prev) / prev) * 100 : null
+      return {
+        curr,
+        prev,
+        growthPct,
+        total: source?.total,
+      }
+    }
+    return {
+      curr: sessionsCard?.total,
+      prev: sessionsCard?.previousTotal,
+      growthPct: sessionsCard?.growthPercent,
+      total: sessionsCard?.total,
+    }
+  }, [
+    sessionGranularity,
+    cleanSessionAnchor,
+    currentYearMonth,
+    sessionsFiltered,
+    monthlySessions,
+    sessionsCard,
+  ])
+
+  const activeSessionsTotal =
+    sessionsFiltered?.total ?? monthlySessionStats.total ?? sessionsCard?.total
   const activeSessionsGrowth = fmtGrowthShort(
-    sessionsFiltered ? sessionsFiltered.growthPercent : sessionsCard?.growthPercent
+    monthlySessionStats.growthPct ?? sessionsCard?.growthPercent
   )
   const sessionsDetail =
     activeSessionsGrowth !== '—'
-      ? `${activeSessionsGrowth} so với kỳ trước`
-      : sessionsFiltered?.previousTotal !== undefined
-      ? `Kỳ trước: ${fmtNumber(sessionsFiltered.previousTotal)} phiên`
+      ? `${activeSessionsGrowth} so với tháng trước`
+      : monthlySessionStats.prev !== undefined && monthlySessionStats.prev !== null
+      ? `Tháng trước: ${fmtNumber(monthlySessionStats.prev)} phiên`
       : 'So với tháng trước: —'
+
+  const monthlyRevenueStats = useMemo(() => {
+    const source =
+      revenueGranularity === 'month' && cleanRevenueAnchor === currentYearMonth && revenueFiltered
+        ? revenueFiltered
+        : monthlyRevenue || (revenueGranularity === 'month' ? revenueFiltered : null)
+    const buckets = source?.buckets
+    if (Array.isArray(buckets) && buckets.length >= 2) {
+      const currB = buckets[buckets.length - 1]
+      const prevB = buckets[buckets.length - 2]
+      const curr = Number(currB?.total ?? 0)
+      const prev = Number(prevB?.total ?? 0)
+      const growthPct = prev > 0 ? ((curr - prev) / prev) * 100 : null
+      return { curr, prev, growthPct }
+    }
+    return {
+      curr: revenueCard?.total,
+      prev: revenueCard?.previousTotal,
+      growthPct: revenueCard?.growthPercent,
+    }
+  }, [revenueGranularity, cleanRevenueAnchor, currentYearMonth, revenueFiltered, monthlyRevenue, revenueCard])
 
   const activeRevenueTotal = revenueFiltered?.total ?? revenueCard?.total
   const activeRevenueGrowth = fmtGrowthShort(
-    revenueFiltered ? revenueFiltered.growthPercent : revenueCard?.growthPercent
+    monthlyRevenueStats.growthPct ?? revenueCard?.growthPercent
   )
   const revenueDetail =
     activeRevenueGrowth !== '—'
-      ? `${activeRevenueGrowth} so với kỳ trước`
-      : revenueFiltered?.previousTotal !== undefined
-      ? `Kỳ trước: ${vnd(revenueFiltered.previousTotal)}`
+      ? `${activeRevenueGrowth} so với tháng trước`
+      : monthlyRevenueStats.prev !== undefined && monthlyRevenueStats.prev !== null
+      ? `Tháng trước: ${vnd(monthlyRevenueStats.prev)}`
       : 'So với tháng trước: —'
-
-  const sessionsGrowthMeta = useMemo(() => {
-    return formatGrowthBadge(
-      sessionsFiltered ? sessionsFiltered.growthPercent : sessionsCard?.growthPercent
-    )
-  }, [sessionsFiltered, sessionsCard?.growthPercent])
-
-  const revenueGrowthMeta = useMemo(() => {
-    return formatGrowthBadge(
-      revenueFiltered ? revenueFiltered.growthPercent : revenueCard?.growthPercent
-    )
-  }, [revenueFiltered, revenueCard?.growthPercent])
 
   // Dữ liệu cho biểu đồ Doanh thu (Hàng 2): ĐỘC LẬP HOÀN TOÀN, chỉ phụ thuộc vào revenueFiltered
   const revenueChartSeries = useMemo(() => {
@@ -475,6 +912,32 @@ export default function Dashboard({ navigate }) {
 
     return Array.isArray(data?.dailySeries) ? data.dailySeries : null
   }, [data?.dailySeries, revenueFiltered])
+
+  // Đồng bộ dữ liệu Phương thức thanh toán với đúng cửa sổ thời gian & tổng doanh thu của biểu đồ Doanh thu
+  const activePaymentMethods = useMemo(() => {
+    return buildSyncedPaymentMethods({
+      revenueFiltered,
+      rawDashboardMethods: data?.paymentMethods,
+      paymentSources,
+      currentYearMonth,
+      currentYear,
+    })
+  }, [revenueFiltered, data?.paymentMethods, paymentSources, currentYearMonth, currentYear])
+
+  const paymentPeriodBadge = useMemo(() => {
+    const buckets = revenueFiltered?.buckets
+    if (Array.isArray(buckets) && buckets.length > 0) {
+      const first = formatVnMonthLabel(buckets[0]?.label || revenueFiltered?.from || '')
+      const last = formatVnMonthLabel(
+        buckets[buckets.length - 1]?.label || revenueFiltered?.to || ''
+      )
+      if (first && last && first !== last) {
+        return `${first} – ${last}`
+      }
+      if (last) return last
+    }
+    return period.monthBadge
+  }, [revenueFiltered, period.monthBadge])
 
   const yearOptions = useMemo(() => {
     const y = Number(currentYear) || new Date().getFullYear()
@@ -497,7 +960,7 @@ export default function Dashboard({ navigate }) {
       const mm = String(m).padStart(2, '0')
       options.push({
         value: `${y}-${mm}`,
-        label: `Tháng ${m}/${y}`,
+        label: `Tháng ${mm}/${y}`,
       })
     }
     return options
@@ -558,13 +1021,11 @@ export default function Dashboard({ navigate }) {
         <StatCard
           loading={loading && !revenueFiltered}
           error={hasDataOrError || (!loading && revenueCard === null && !revenueFiltered)}
-          label="Doanh thu"
+          label="Tổng doanh thu"
           value={vnd(activeRevenueTotal)}
           detail={revenueDetail}
         />
       </section>
-
-      <FinanceSummary />
 
       {/* ── HÀNG 2: Biểu đồ đường (phiên & doanh thu) + Biểu đồ tròn (phương thức thanh toán) ── */}
       <section
@@ -651,6 +1112,7 @@ export default function Dashboard({ navigate }) {
             series={hasDataOrError && !revenueChartSeries ? null : revenueChartSeries ?? null}
             loading={loading && !revenueChartSeries && revenueFilterLoading}
             onRetry={loadDashboard}
+            granularity={revenueGranularity}
           />
         </article>
 
@@ -660,13 +1122,13 @@ export default function Dashboard({ navigate }) {
               <h2>Phương thức thanh toán</h2>
               <p className="dash-panel-sub">Tỷ trọng giao dịch thành công theo cổng thanh toán</p>
             </div>
-            <span className="dash-period-badge">{period.monthBadge}</span>
+            <span className="dash-period-badge">{paymentPeriodBadge}</span>
           </div>
           <PaymentMethodsChart
-            methods={hasDataOrError ? null : data?.paymentMethods ?? null}
-            loading={loading}
+            methods={hasDataOrError && !activePaymentMethods ? null : activePaymentMethods}
+            loading={loading && !activePaymentMethods}
             onRetry={loadDashboard}
-            monthLabel={period.monthText}
+            monthLabel={paymentPeriodBadge}
           />
         </article>
       </section>
@@ -771,8 +1233,11 @@ export default function Dashboard({ navigate }) {
             }
             loading={loading && !sessionsFiltered && sessionsFilterLoading}
             onRetry={loadDashboard}
+            granularity={sessionGranularity}
             dateRangeLabel={
-              sessionsFiltered?.from && sessionsFiltered?.to
+              sessionGranularity === 'month'
+                ? undefined
+                : sessionsFiltered?.from && sessionsFiltered?.to
                 ? `${formatVnDisplayDate(sessionsFiltered.from)} – ${formatVnDisplayDate(sessionsFiltered.to)}`
                 : period.weekRangeLabel
             }

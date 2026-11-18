@@ -1,33 +1,28 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { ChevronRight, CreditCard, FileText, RefreshCcw, Search, Stethoscope, WalletCards } from 'lucide-react'
+import { ChevronRight, CreditCard, FileText, RefreshCcw, Search, Stethoscope } from 'lucide-react'
 import {
   getConsultationPayments,
   getInvoices,
   getPatients,
   getPayments,
-  getPayouts,
   getPharmacists,
   retryRefund,
 } from '../services/api'
 import { Drawer, EmptyRow, ErrorStrip, LoadingRow, Pager, Person, Rows, StatusDot } from '../components/finance/financeUi'
 import PaymentStats from '../components/finance/PaymentStats'
 import PaymentDetailModal from '../components/finance/PaymentDetailModal'
-import { dateTime, GATEWAYS, monthLabel, PACKAGES, vnd } from '../components/finance/finance'
+import { dateTime, GATEWAYS, PACKAGES, vnd } from '../components/finance/finance'
 
 const PAGE_SIZE = 20
 const TABS = [
   ['subscriptions', 'Thanh toán gói'],
   ['consultations', 'Tư vấn'],
   ['invoices', 'Hoá đơn'],
-  ['payouts', 'Chi trả dược sĩ'],
 ]
 const PAYMENT_STATUSES = ['PAID', 'PENDING', 'FAILED', 'CANCELLED']
-const PAYOUT_STATUSES = ['PAID', 'PENDING', 'OVERDUE']
 
 /**
- * Thanh toán (DFOI-16, UC-86). Hai tab chỉ đọc: thanh toán gói của người dùng và các khoản
- * chi trả dược sĩ đã ghi nhận. Lọc và phân trang phía máy chủ; không có nút tạo / sửa / hoàn tiền.
+ * Thanh toán (DFOI-16, UC-86, DFOI-328). Quản lý giao dịch mua gói, thanh toán tư vấn và hoá đơn tư vấn.
  * Cùng khuôn với Quản lý người dùng / dược sĩ: header + Làm mới, 3 thẻ chỉ số, bảng `ut-*`.
  */
 export default function Payments() {
@@ -39,7 +34,7 @@ export default function Payments() {
       <header className="page-header">
         <div>
           <h1>Thanh toán</h1>
-          <p>Giao dịch mua gói của người dùng và các khoản đã chi trả cho dược sĩ.</p>
+          <p>Quản lý giao dịch mua gói của người dùng, thanh toán phiên tư vấn và hoá đơn đã xuất.</p>
         </div>
         <div className="header-actions">
           <div className="pa-tabs" role="tablist" aria-label="Loại thanh toán">
@@ -70,7 +65,6 @@ export default function Payments() {
       {tab === 'subscriptions' && <SubscriptionPayments reload={reload} />}
       {tab === 'consultations' && <ConsultationPayments reload={reload} />}
       {tab === 'invoices' && <Invoices reload={reload} />}
-      {tab === 'payouts' && <RecordedPayouts reload={reload} />}
     </>
   )
 }
@@ -160,7 +154,7 @@ const pharmacistId = (p) => p.user_id || p.users?.id || p.id
 const pharmacistAvatar = (p) => p.users?.avatar_url || p.avatar_url || p.avatar || p.photo_url
 
 function SubscriptionPayments({ reload }) {
-  const [filters, setFilters] = useState({ q: '', status: '', package: '', gateway: '', from: '', to: '' })
+  const [filters, setFilters] = useState({ q: '', status: '', package: '', from: '', to: '' })
   const [query, setQuery] = useState(filters)
   const [page, setPage] = useState(0)
   const [retry, setRetry] = useState(0)
@@ -225,14 +219,6 @@ function SubscriptionPayments({ reload }) {
               </option>
             ))}
           </select>
-          <select value={filters.gateway} onChange={set('gateway')} style={{ borderRadius: 6 }} aria-label="Lọc theo cổng">
-            <option value="">Tất cả cổng</option>
-            {Object.entries(GATEWAYS).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v}
-              </option>
-            ))}
-          </select>
           <input type="date" value={filters.from} onChange={set('from')} aria-label="Từ ngày" title="Từ ngày" />
           <input
             type="date"
@@ -249,22 +235,21 @@ function SubscriptionPayments({ reload }) {
           <table>
             <thead>
               <tr>
-                <th style={{ width: '24%' }}>NGƯỜI DÙNG</th>
-                <th>MÃ GIAO DỊCH</th>
-                <th>GÓI</th>
-                <th>CỔNG</th>
-                <th style={{ textAlign: 'right' }}>SỐ TIỀN</th>
-                <th>THỜI GIAN</th>
-                <th>TRẠNG THÁI</th>
-                <th style={{ textAlign: 'right' }}>THAO TÁC</th>
+                <th style={{ width: '15%' }}>MÃ GIAO DỊCH</th>
+                <th style={{ width: '25%' }}>NGƯỜI DÙNG</th>
+                <th style={{ width: '16%' }}>GÓI</th>
+                <th style={{ width: '13%' }}>SỐ TIỀN</th>
+                <th style={{ width: '15%' }}>THỜI GIAN</th>
+                <th style={{ width: '10%' }}>TRẠNG THÁI</th>
+                <th style={{ width: '6%', textAlign: 'right' }}>THAO TÁC</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <LoadingRow colSpan={8} text="Đang tải danh sách giao dịch từ máy chủ…" />
+                <LoadingRow colSpan={7} text="Đang tải danh sách giao dịch từ máy chủ…" />
               ) : rows.length === 0 ? (
                 <EmptyRow
-                  colSpan={8}
+                  colSpan={7}
                   icon={CreditCard}
                   title={error ? 'Không tải được giao dịch' : 'Không có giao dịch phù hợp'}
                   text={error ? 'Bấm Thử lại ở thông báo phía trên.' : 'Không có giao dịch nào phù hợp với bộ lọc hiện tại.'}
@@ -272,15 +257,14 @@ function SubscriptionPayments({ reload }) {
               ) : (
                 rows.map((p) => (
                   <tr key={p.id} onClick={() => setSelected(p)} style={{ cursor: 'pointer' }}>
+                    <td className="ut-cell-text" style={{ whiteSpace: 'nowrap', fontWeight: 600 }}>
+                      #{p.reference}
+                    </td>
                     <td>
                       <Person name={p.user?.full_name} sub={p.user?.email} avatar={avatars[p.user?.id]} />
                     </td>
-                    <td className="ut-cell-text" style={{ whiteSpace: 'nowrap' }}>
-                      #{p.reference}
-                    </td>
                     <td className="ut-cell-text">{PACKAGES[p.package] || p.package}</td>
-                    <td className="ut-cell-text">{GATEWAYS[p.gateway] || p.gateway}</td>
-                    <td className="ut-cell-text" style={{ textAlign: 'right', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                    <td className="ut-cell-text" style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
                       {vnd(p.amount)}
                     </td>
                     <td className="ut-cell-muted">{dateTime(p.created_at)}</td>
@@ -325,108 +309,6 @@ function SubscriptionPayments({ reload }) {
   )
 }
 
-function RecordedPayouts({ reload }) {
-  const [period, setPeriod] = useState('')
-  const [page, setPage] = useState(0)
-  const [retry, setRetry] = useState(0)
-
-  const counts = useCounts(getPayouts, PAYOUT_STATUSES, reload)
-  const avatars = useAvatars(getPharmacists, pharmacistId, pharmacistAvatar, reload)
-  const { data, error, loading } = usePage(
-    getPayouts,
-    { status: 'PAID', period, page, size: PAGE_SIZE },
-    `${reload}.${retry}`
-  )
-  const rows = data?.content || []
-
-  return (
-    <>
-      <ErrorStrip error={error} onRetry={() => setRetry((n) => n + 1)} />
-
-      <PaymentStats tab="payouts" counts={counts} />
-
-      <section className="panel" style={{ borderRadius: 8, overflow: 'hidden' }}>
-        {/* ── Toolbar: Lọc theo kỳ ── */}
-        <div className="toolbar" style={{ flexWrap: 'wrap', alignItems: 'center', gap: 10, padding: '14px 16px' }}>
-          <input
-            type="month"
-            value={period}
-            onChange={(e) => {
-              setPeriod(e.target.value)
-              setPage(0)
-            }}
-            aria-label="Kỳ"
-            title="Kỳ chi trả"
-          />
-          <span className="muted" style={{ fontSize: 12 }}>
-            Chỉ các kỳ đã ghi nhận là Đã trả. Ghi nhận ở trang{' '}
-            <Link to="/payouts" className="link green" style={{ fontSize: 12, margin: 0 }}>
-              Chi trả dược sĩ
-            </Link>
-            .
-          </span>
-        </div>
-
-        {/* ── Bảng dữ liệu ── */}
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th style={{ width: '30%' }}>DƯỢC SĨ</th>
-                <th>KỲ</th>
-                <th style={{ textAlign: 'right' }}>SỐ TIỀN</th>
-                <th>NGÀY TRẢ</th>
-                <th>NGƯỜI GHI NHẬN</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <LoadingRow colSpan={5} text="Đang tải các khoản chi trả từ máy chủ…" />
-              ) : rows.length === 0 ? (
-                <EmptyRow
-                  colSpan={5}
-                  icon={WalletCards}
-                  title={error ? 'Không tải được khoản chi trả' : 'Chưa có khoản chi trả nào'}
-                  text={error ? 'Bấm Thử lại ở thông báo phía trên.' : 'Các kỳ ghi nhận Đã trả sẽ hiện ở đây.'}
-                />
-              ) : (
-                rows.map((p) => (
-                  <tr key={p.id}>
-                    <td>
-                      <Person
-                        name={p.pharmacist?.full_name}
-                        sub={p.pharmacist?.email}
-                        avatar={avatars[p.pharmacist?.id]}
-                        prefix="DS. "
-                      />
-                    </td>
-                    <td className="ut-cell-text">{monthLabel(p.period)}</td>
-                    <td className="ut-cell-text" style={{ textAlign: 'right', fontWeight: 600, whiteSpace: 'nowrap' }}>
-                      {vnd(p.amount_vnd)}
-                    </td>
-                    <td className="ut-cell-muted">{dateTime(p.paid_at)}</td>
-                    <td className="ut-cell-text">{p.recordedByName || '—'}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-        {data && (
-          <Pager
-            page={data.page}
-            totalPages={data.totalPages}
-            total={data.total}
-            onPage={setPage}
-            unit="khoản chi trả"
-            disabled={loading}
-          />
-        )}
-      </section>
-    </>
-  )
-}
-
 const CONSULT_STATUS = {
   PAID: 'Đang giữ',
   SETTLED: 'Đã chốt',
@@ -463,6 +345,8 @@ function ConsultationPayments({ reload }) {
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState(null)
   const [toast, setToast] = useState(null)
+  const patientAvatars = useAvatars(getPatients, patientId, patientAvatar, reload)
+  const pharmAvatars = useAvatars(getPharmacists, pharmacistId, pharmacistAvatar, reload)
   const { data, error, loading } = usePage(
     getConsultationPayments,
     { status, escalated: escalated || '', page, size: PAGE_SIZE },
@@ -530,12 +414,12 @@ function ConsultationPayments({ reload }) {
           <table>
             <thead>
               <tr>
-                <th style={{ width: '22%' }}>BỆNH NHÂN</th>
-                <th style={{ width: '22%' }}>DƯỢC SĨ</th>
-                <th>MÃ GIAO DỊCH</th>
-                <th style={{ textAlign: 'right' }}>SỐ TIỀN</th>
-                <th>THỜI GIAN</th>
-                <th>TRẠNG THÁI</th>
+                <th style={{ width: '15%' }}>MÃ GIAO DỊCH</th>
+                <th style={{ width: '24%' }}>BỆNH NHÂN</th>
+                <th style={{ width: '24%' }}>DƯỢC SĨ</th>
+                <th style={{ width: '13%' }}>SỐ TIỀN</th>
+                <th style={{ width: '14%' }}>THỜI GIAN</th>
+                <th style={{ width: '10%' }}>TRẠNG THÁI</th>
               </tr>
             </thead>
             <tbody>
@@ -551,16 +435,25 @@ function ConsultationPayments({ reload }) {
               ) : (
                 rows.map((p) => (
                   <tr key={p.id} onClick={() => open(p)} style={{ cursor: 'pointer' }}>
-                    <td>
-                      <Person name={p.patient?.full_name} sub={p.patient?.email} />
-                    </td>
-                    <td>
-                      <Person name={p.pharmacist?.full_name} sub={p.pharmacist?.email} prefix="DS. " />
-                    </td>
-                    <td className="ut-cell-text" style={{ whiteSpace: 'nowrap' }}>
+                    <td className="ut-cell-text" style={{ whiteSpace: 'nowrap', fontWeight: 600 }}>
                       #{p.reference}
                     </td>
-                    <td className="ut-cell-text" style={{ textAlign: 'right', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                    <td>
+                      <Person
+                        name={p.patient?.full_name}
+                        sub={p.patient?.email}
+                        avatar={patientAvatars[p.patient?.id]}
+                      />
+                    </td>
+                    <td>
+                      <Person
+                        name={p.pharmacist?.full_name}
+                        sub={p.pharmacist?.email}
+                        avatar={pharmAvatars[p.pharmacist?.id]}
+                        prefix="DS. "
+                      />
+                    </td>
+                    <td className="ut-cell-text" style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
                       {vnd(p.amount)}
                     </td>
                     <td className="ut-cell-muted">{dateTime(p.created_at)}</td>
@@ -637,11 +530,11 @@ function Invoices({ reload }) {
           <table>
             <thead>
               <tr>
-                <th>SỐ HOÁ ĐƠN</th>
-                <th>BỆNH NHÂN</th>
-                <th>DƯỢC SĨ</th>
-                <th style={{ textAlign: 'right' }}>SỐ TIỀN</th>
-                <th>NGÀY XUẤT</th>
+                <th style={{ width: '16%' }}>MÃ HOÁ ĐƠN</th>
+                <th style={{ width: '26%' }}>BỆNH NHÂN</th>
+                <th style={{ width: '26%' }}>DƯỢC SĨ</th>
+                <th style={{ width: '15%' }}>SỐ TIỀN</th>
+                <th style={{ width: '17%' }}>NGÀY XUẤT</th>
               </tr>
             </thead>
             <tbody>
@@ -652,10 +545,23 @@ function Invoices({ reload }) {
               ) : (
                 rows.map((i) => (
                   <tr key={i.id} onClick={() => setSelected(i)} style={{ cursor: 'pointer' }}>
-                    <td className="ut-cell-text">{i.reference}</td>
-                    <td className="ut-cell-text">{i.details?.patientName || '—'}</td>
-                    <td className="ut-cell-text">{i.details?.pharmacistName ? `DS. ${i.details.pharmacistName}` : '—'}</td>
-                    <td className="ut-cell-text" style={{ textAlign: 'right', fontWeight: 600 }}>
+                    <td className="ut-cell-text" style={{ whiteSpace: 'nowrap', fontWeight: 600 }}>
+                      #{i.reference}
+                    </td>
+                    <td>
+                      <Person
+                        name={i.details?.patientName}
+                        sub={i.details?.patientEmail || 'Bệnh nhân'}
+                      />
+                    </td>
+                    <td>
+                      <Person
+                        name={i.details?.pharmacistName}
+                        sub={i.details?.topic || 'Dược sĩ tư vấn'}
+                        prefix="DS. "
+                      />
+                    </td>
+                    <td className="ut-cell-text" style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
                       {vnd(i.details?.amountPaidVnd ?? i.details?.feeVnd)}
                     </td>
                     <td className="ut-cell-muted">{dateTime(i.issued_at)}</td>

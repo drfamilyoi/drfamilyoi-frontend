@@ -294,7 +294,7 @@ export default function UserDetailModal({
                     Tuân thủ bảo vệ dữ liệu y tế cá nhân (HIPAA & Tiêu chuẩn Bộ Y tế)
                   </h4>
                   <p style={{ fontSize: 13, color: '#15803d', margin: 0, lineHeight: 1.6 }}>
-                    Hồ sơ sức khỏe, triệu chứng bệnh lý, tiền sử dùng thuốc và chẩn đoán y tế của người dùng được mã hóa đầu cuối và chỉ lưu hành bảo mật giữa Bệnh nhân và Dược sĩ / Bác sĩ phụ trách tư vấn. Quản trị viên (Admin) không có thẩm quyền truy cập hoặc xem dữ liệu bệnh án này.
+                    Hồ sơ sức khỏe, triệu chứng bệnh lý, tiền sử dùng thuốc và chẩn đoán y tế của người dùng được mã hóa đầu cuối và chỉ lưu hành bảo mật giữa Bệnh nhân và Dược sĩ / Bác sĩ phụ trách tư vấn. Quản trị viên không có thẩm quyền truy cập hoặc xem dữ liệu bệnh án này.
                   </p>
                 </div>
               </div>
@@ -380,7 +380,7 @@ export default function UserDetailModal({
                         Phân quyền vai trò hệ thống (RBAC)
                       </strong>
                       <span style={{ fontSize: 12, color: 'var(--muted)' }}>
-                        Quyền hạn: PATIENT (Bệnh nhân & Gia đình người dùng)
+                        Quyền hạn: Bệnh nhân & Gia đình người dùng
                       </span>
                     </div>
                     <span
@@ -393,7 +393,7 @@ export default function UserDetailModal({
                         color: 'var(--forest)',
                       }}
                     >
-                      PATIENT ROLE
+                      Vai trò: Bệnh nhân
                     </span>
                   </div>
                 </div>

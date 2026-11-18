@@ -1,20 +1,9 @@
 import { useEffect, useState } from 'react'
-import { FileText, ImageOff } from 'lucide-react'
+import { FileText, ImageOff, FileX } from 'lucide-react'
 import { getDocumentSignedUrl } from './approvalUtils'
 
-const BOX = {
-  width: 72,
-  height: 72,
-  borderRadius: 6,
-  flexShrink: 0,
-  display: 'grid',
-  placeItems: 'center',
-  overflow: 'hidden',
-  background: 'var(--paper)',
-  border: '1px solid var(--line)',
-}
-
 // DFOI-336: Admin thấy ngay tệp đã nộp, không phải mở từng tệp. Dùng key={path} để đổi tệp là dựng lại.
+// Khung xem trước tỉ lệ 4:3; ảnh lỗi / thiếu tệp / PDF dùng placeholder trung tính.
 export default function DocThumb({ path }) {
   const [state, setState] = useState({ url: null, failed: false })
 
@@ -32,31 +21,35 @@ export default function DocThumb({ path }) {
 
   if (!path) {
     return (
-      <div style={{ ...BOX, borderColor: '#e3c5c3', color: 'var(--red)', fontSize: 11, fontWeight: 600 }}>Thiếu</div>
+      <div className="pa-thumb pa-thumb-empty">
+        <FileX aria-hidden="true" />
+        <span>Chưa có tệp</span>
+      </div>
     )
   }
   if (/\.pdf$/i.test(path)) {
     return (
-      <div style={BOX} title="PDF">
-        <FileText style={{ width: 24, height: 24, color: 'var(--muted)' }} />
+      <div className="pa-thumb pa-thumb-empty">
+        <FileText aria-hidden="true" />
+        <span>Tệp PDF</span>
       </div>
     )
   }
   if (state.failed) {
     return (
-      <div style={BOX} title="Không tải được ảnh">
-        <ImageOff style={{ width: 20, height: 20, color: 'var(--muted)' }} />
+      <div className="pa-thumb pa-thumb-empty">
+        <ImageOff aria-hidden="true" />
+        <span>Không tải được ảnh</span>
       </div>
     )
   }
   return (
-    <div style={BOX}>
+    <div className="pa-thumb">
       {state.url && (
         <img
           src={state.url}
           alt=""
           loading="lazy"
-          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
           onError={() => setState({ url: null, failed: true })}
         />
       )}
