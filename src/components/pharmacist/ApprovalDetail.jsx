@@ -247,6 +247,21 @@ export default function ApprovalDetail({
         onAcknowledge={onAcknowledge}
       />
 
+      <section className="pa-section" aria-label="Nhà thuốc">
+        <div className="pa-section-head"><h3>Nhà thuốc</h3></div>
+        <dl className="pa-kv-list">
+          <Kv label="Tên nhà thuốc">{selected.pharmacy_name || selected.workplace}</Kv>
+          <Kv label="Địa chỉ">{selected.pharmacy_address}</Kv>
+          <Kv label="Số điện thoại">{selected.pharmacy_phone}</Kv>
+          <Kv label="Số GPP">{selected.pharmacy_gpp_number}</Kv>
+          <Kv label="Logo">
+            {selected.pharmacy_logo_path && (
+              <DocThumb key={selected.pharmacy_logo_path} path={selected.pharmacy_logo_path} />
+            )}
+          </Kv>
+        </dl>
+      </section>
+
       {/* Thông tin hành nghề & liên hệ — hai cột phẳng */}
       <div className="pa-info-grid">
         <section className="pa-section" aria-label="Thông tin hành nghề">
