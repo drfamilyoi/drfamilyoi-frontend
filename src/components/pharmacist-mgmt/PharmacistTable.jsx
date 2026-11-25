@@ -98,7 +98,7 @@ export default function PharmacistTable({
       const email = (p.users?.email || p.email || '').toLowerCase()
       const phone = (p.users?.phone || p.phone || '').toLowerCase()
       const licence = (p.licence_number || p.license || '').toLowerCase()
-      const workplace = (p.workplace || '').toLowerCase()
+      const workplace = (p.pharmacy?.name || p.workplace || '').toLowerCase()
       const specs = Array.isArray(p.specialties) ? p.specialties.join(' ').toLowerCase() : ''
 
       // Lọc search
@@ -248,7 +248,7 @@ export default function PharmacistTable({
                   p.portrait_url ||
                   p.application?.portrait_path
 
-                const workplace = p.workplace || 'Chưa cập nhật nơi công tác'
+                const workplace = p.pharmacy?.name || p.workplace || 'Chưa cập nhật nơi công tác'
                 const isSuspended = Boolean(p.suspended)
                 const isOnDuty = Boolean(p.on_duty)
                 const isReviewer = Boolean(p.is_clinical_reviewer)
@@ -288,6 +288,9 @@ export default function PharmacistTable({
                         <div className="ut-person-text">
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                             <strong title={fullName}>DS. {fullName}</strong>
+                            {p.pharmacy?.needs_admin_details && (
+                              <span className="status-pill warn">Thiếu thông tin nhà thuốc</span>
+                            )}
                             {p.flagStatus === 'FLAGGED' && (
                               <span
                                 className="status-pill warn"

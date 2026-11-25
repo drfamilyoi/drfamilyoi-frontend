@@ -24,7 +24,6 @@ import {
   X,
 } from 'lucide-react'
 import {
-  getFeeChangeRequests,
   getPharmacistApplications,
   getPharmacistDetail,
   setPharmacistYearsExperience,
@@ -196,7 +195,6 @@ export default function PharmacistDetailModal({
   const [confirmActivateOpen, setConfirmActivateOpen] = useState(false)
   const [keepSuspendOpen, setKeepSuspendOpen] = useState(false)
   const [keepSuspendReason, setKeepSuspendReason] = useState('')
-  const [feeHistory, setFeeHistory] = useState([])
   const [showFlagDetail, setShowFlagDetail] = useState(false)
 
   const targetPharmacistId = pharmacist?.user_id || pharmacist?.id
@@ -211,7 +209,6 @@ export default function PharmacistDetailModal({
       setConfirmActivateOpen(false)
       setKeepSuspendOpen(false)
       setKeepSuspendReason('')
-      setFeeHistory([])
       setShowFlagDetail(false)
       setActiveTab('general')
       return
@@ -262,22 +259,11 @@ export default function PharmacistDetailModal({
         }
       }
 
-      // ponytail: client-side filter, add a pharmacistId param to the RPC if the list grows past 100.
-      let approvedFees = []
-      try {
-        const feeRes = await getFeeChangeRequests({ status: 'APPROVED', size: 100 })
-        const feeItems = Array.isArray(feeRes?.items) ? feeRes.items : []
-        approvedFees = feeItems.filter((r) => r.pharmacist?.id === id)
-      } catch (err) {
-        console.warn('[PharmacistDetailModal] getFeeChangeRequests error:', err)
-      }
-
       const mergedProfile = { ...pharmacist, ...fullProfile }
 
       if (isMounted) {
         setDetail(mergedProfile)
         setApplication(matchedApp)
-        setFeeHistory(approvedFees)
         resolveAndSetDocuments(mergedProfile, matchedApp)
         setLoading(false)
       }
@@ -669,7 +655,8 @@ export default function PharmacistDetailModal({
   const phone = p.users?.phone || p.phone || 'Chưa cập nhật'
   const licenceNumber = p.licence_number || app.licence_number || p.license || '—'
   const licenceIssuer = app.licence_issuer || p.licence_issuer || '—'
-  const workplace = p.workplace || app.workplace || 'Chưa cập nhật nơi công tác'
+  const pharmacy = p.pharmacy
+  const workplace = pharmacy?.name || p.workplace || app.workplace || 'Chưa cập nhật nơi công tác'
   const expYears = p.years_experience ?? app.years_experience ?? 0
   const isSuspended = Boolean(p.suspended)
   const isOnDuty = Boolean(p.on_duty)
@@ -1061,17 +1048,6 @@ export default function PharmacistDetailModal({
                       <Row label="Số điện thoại">{phone}</Row>
                       <Row label="Email">{email}</Row>
                       <Row label="Giá tư vấn">{vndText(p.consultation_fee_vnd)}</Row>
-                      {feeHistory.length > 0 && (
-                        <Row label="Lịch sử đổi giá">
-                          <ul style={{ margin: 0, paddingLeft: 16 }}>
-                            {feeHistory.map((h) => (
-                              <li key={h.id}>
-                                {formatDateTime(h.reviewedAt)}: {vndText(h.currentFeeVnd)} → {vndText(h.requestedFeeVnd)}
-                              </li>
-                            ))}
-                          </ul>
-                        </Row>
-                      )}
                     </dl>
                   </section>
 
@@ -1753,6 +1729,14 @@ export default function PharmacistDetailModal({
                     <h3 id="ud-ph-spec">Chuyên môn & Thực hành</h3>
                     <dl className="ud-list">
                       <Row label="Nơi công tác">{workplace}</Row>
+                      {pharmacy?.needs_admin_details && (
+                        <Row label="Nhà thuốc">
+                          <span className="ud-state warn">Thiếu thông tin nhà thuốc</span>
+                        </Row>
+                      )}
+                      {pharmacy?.address && <Row label="Địa chỉ nhà thuốc">{pharmacy.address}</Row>}
+                      {pharmacy?.phone && <Row label="Số điện thoại nhà thuốc">{pharmacy.phone}</Row>}
+                      {pharmacy?.gpp_number && <Row label="Số GPP">{pharmacy.gpp_number}</Row>}
                       <Row label="Thâm niên">
                         <YearsEditor key={`${pharmacistId}-${expYears}`} pharmacistId={pharmacistId} years={expYears} />
                       </Row>
