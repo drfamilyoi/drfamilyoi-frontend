@@ -4,7 +4,7 @@ services:
     runtime: static
     repo: https://github.com/drfamilyoi/drfamilyoi-frontend
     branch: dev
-    buildCommand: npm ci && npm run build
+    buildCommand: npm ci && npm run build && rm -f dist/assets/*.map
     staticPublishPath: ./dist
     autoDeployTrigger: commit
     envVars:
@@ -16,6 +16,13 @@ services:
         value: https://drfamilyoi-backend.onrender.com
       # DFOI-421: APK download link on /invite/:token (optional; empty hides the button)
       - key: VITE_APK_URL
+        sync: false
+      # DFOI-450: empty = Sentry off. SENTRY_AUTH_TOKEN only for source map upload.
+      - key: VITE_SENTRY_DSN
+        sync: false
+      - key: VITE_SENTRY_ENVIRONMENT
+        value: prod
+      - key: SENTRY_AUTH_TOKEN
         sync: false
     routes:
       - type: rewrite

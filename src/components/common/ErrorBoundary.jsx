@@ -1,4 +1,5 @@
 import React from 'react'
+import * as Sentry from '@sentry/react'
 import { AlertTriangle, RefreshCcw } from 'lucide-react'
 
 /**
@@ -17,6 +18,7 @@ export default class ErrorBoundary extends React.Component {
   }
 
   componentDidCatch(error, errorInfo) {
+    Sentry.captureException(error, { contexts: { react: { componentStack: errorInfo?.componentStack } } })
     console.error('[ErrorBoundary caught exception]:', error, errorInfo)
     this.setState({ error, errorInfo })
   }

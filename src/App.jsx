@@ -24,6 +24,7 @@ import {
 } from 'lucide-react'
 import './App.css'
 import { supabase } from './services/supabase'
+import Sentry from './sentry.js'
 
 // ── Components & Pages ──────────────────────────────────────────
 import Sidebar from './components/layout/Sidebar'
@@ -208,6 +209,7 @@ export default function App() {
           sessionStorage.setItem('drfamilyoi-user', JSON.stringify(u))
           setUser(u)
           setLogged(true)
+          Sentry.setUser({ id: session.user.id, role: 'ADMIN' })
         }
       }
     })
@@ -230,6 +232,7 @@ export default function App() {
             sessionStorage.setItem('drfamilyoi-user', JSON.stringify(u))
             setUser(u)
             setLogged(true)
+            Sentry.setUser({ id: session.user.id, role: 'ADMIN' })
           }
         }
       } else if (event === 'SIGNED_OUT') {
@@ -238,6 +241,7 @@ export default function App() {
         sessionStorage.removeItem('drfamilyoi-user')
         setUser(null)
         setLogged(false)
+        Sentry.setUser(null)
       }
     })
 
