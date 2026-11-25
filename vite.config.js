@@ -6,7 +6,7 @@ import react from '@vitejs/plugin-react'
 const sentryPlugins = process.env.SENTRY_AUTH_TOKEN
   ? [
       (await import('@sentry/vite-plugin')).sentryVitePlugin({
-        org: 'drfamilyoi',
+        org: 'drfamilyoi-ch',
         project: 'dfoi-web',
         authToken: process.env.SENTRY_AUTH_TOKEN,
         release: { name: process.env.RENDER_GIT_COMMIT },
