@@ -9,6 +9,7 @@ import UserStats from '../components/user-mgmt/UserStats'
 import UserTable from '../components/user-mgmt/UserTable'
 import UserActionModal from '../components/user-mgmt/UserActionModal'
 import UserDetailModal from '../components/user-mgmt/UserDetailModal'
+import { useToast } from '../hooks/useToast'
 
 /**
  * UserManagement Page/**
@@ -17,6 +18,7 @@ import UserDetailModal from '../components/user-mgmt/UserDetailModal'
  * và các action Khóa / Cấm tài khoản (UI preview) cùng Modal chi tiết kèm sơ đồ gia đình Graph.
  */
 export default function UserManagement() {
+  const toast = useToast()
   const [users, setUsers] = useState([])
   const [stats, setStats] = useState({
     total_users: 0,
@@ -26,7 +28,6 @@ export default function UserManagement() {
   })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
-  const [toast, setToast] = useState(null)
 
   // Bộ lọc
   const [search, setSearch] = useState('')
@@ -143,10 +144,10 @@ export default function UserManagement() {
     try {
       if (type === 'ban') {
         await banUser(id, reason)
-        setToast(`Đã cấm tài khoản ${fullName} thành công.`)
+        toast.success(`Đã cấm tài khoản ${fullName} thành công.`)
       } else {
         await unbanUser(id)
-        setToast(`Đã gỡ cấm tài khoản ${fullName} thành công.`)
+        toast.success(`Đã gỡ cấm tài khoản ${fullName} thành công.`)
       }
 
       // Cập nhật trạng thái người dùng tại local state
@@ -196,8 +197,8 @@ export default function UserManagement() {
 
       setActionModal({ open: false, type: 'ban', user: null, submitting: false })
       loadUsers()
-    } catch (err) {
-      alert(`Thao tác không thành công: ${err.message}`)
+    } catch {
+      toast.error(type === 'ban' ? 'Không thể cấm tài khoản. Vui lòng thử lại.' : 'Không thể gỡ cấm tài khoản. Vui lòng thử lại.')
       setActionModal((m) => ({ ...m, submitting: false }))
     }
   }
@@ -221,20 +222,6 @@ export default function UserManagement() {
           </button>
         </div>
       </header>
-
-      {/* ── Thông báo Toast ── */}
-      {toast && (
-        <div className="pa-toast" role="status" style={{ marginBottom: 16 }}>
-          <span>✓ {toast}</span>
-          <button
-            type="button"
-            onClick={() => setToast(null)}
-            style={{ background: 'transparent', border: 0, cursor: 'pointer', color: 'inherit' }}
-          >
-            ✕
-          </button>
-        </div>
-      )}
 
       {/* ── Thông báo lỗi nếu có ── */}
       {error && (

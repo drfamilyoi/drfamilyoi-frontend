@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { AlertCircle, CheckCircle2, Loader2, X } from 'lucide-react'
+import { AlertCircle, Loader2, X } from 'lucide-react'
 import { getReportRoutingRules, updateReportRoutingRules } from '../../services/api'
 import { DEFAULT_ROUTING_RULES, CATEGORY_LABELS } from './reportConstants'
 
@@ -9,21 +9,18 @@ export default function RoutingRulesModal({ open, onClose, onSuccess }) {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [errorMsg, setErrorMsg] = useState(null)
-  const [successMsg, setSuccessMsg] = useState(null)
 
   useEffect(() => {
     if (!open) {
       setRules([])
       setInitialRules([])
       setErrorMsg(null)
-      setSuccessMsg(null)
       return
     }
 
     let isMounted = true
     setLoading(true)
     setErrorMsg(null)
-    setSuccessMsg(null)
 
     getReportRoutingRules()
       .then((res) => {
@@ -54,14 +51,12 @@ export default function RoutingRulesModal({ open, onClose, onSuccess }) {
     setRules((prev) =>
       prev.map((r, i) => (i === idx ? { ...r, queue: newQueue } : r))
     )
-    setSuccessMsg(null)
   }
 
   const handlePriorityChange = (idx, newPriority) => {
     setRules((prev) =>
       prev.map((r, i) => (i === idx ? { ...r, default_priority: newPriority } : r))
     )
-    setSuccessMsg(null)
   }
 
   const changedRules = rules.filter((r, i) => {
@@ -74,7 +69,6 @@ export default function RoutingRulesModal({ open, onClose, onSuccess }) {
     e?.preventDefault?.()
     setSaving(true)
     setErrorMsg(null)
-    setSuccessMsg(null)
 
     try {
       const normalizedRules = rules.map((r) => ({
@@ -120,19 +114,7 @@ export default function RoutingRulesModal({ open, onClose, onSuccess }) {
         })
       }
 
-      const reroutedCount =
-        savedRes?.rerouted_count ??
-        savedRes?.reroutedCount ??
-        savedRes?.updated_reports_count ??
-        savedRes?.data?.rerouted_count ??
-        null
-
       setInitialRules(rules.map((r) => ({ ...r })))
-      setSuccessMsg(
-        reroutedCount != null
-          ? `Đã lưu quy tắc định tuyến và kiểm tra lại toàn bộ hàng chờ (cập nhật ${reroutedCount} khiếu nại).`
-          : 'Đã lưu quy tắc định tuyến và kiểm tra lại toàn bộ hàng chờ.'
-      )
       if (onSuccess) onSuccess(rules.map((r) => ({ ...r })), savedRes)
     } catch (err) {
       setErrorMsg(err.message || 'Không thể lưu quy tắc định tuyến. Vui lòng thử lại.')
@@ -234,17 +216,6 @@ export default function RoutingRulesModal({ open, onClose, onSuccess }) {
             <div className="error-strip" role="alert" style={{ margin: 0 }}>
               <AlertCircle style={{ width: 15, height: 15, flexShrink: 0 }} />
               <span>{errorMsg}</span>
-            </div>
-          )}
-
-          {successMsg && (
-            <div
-              className="pa-toast"
-              role="status"
-              style={{ margin: 0, justifyContent: 'flex-start', gap: 8 }}
-            >
-              <CheckCircle2 style={{ width: 15, height: 15, flexShrink: 0 }} />
-              <span>{successMsg}</span>
             </div>
           )}
 

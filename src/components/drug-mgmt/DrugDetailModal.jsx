@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react'
 import { getAdminDrugDetail, updateAdminDrug, setAdminDrugActive } from '../../services/api'
+import { useToast } from '../../hooks/useToast'
 
 function formatDateOnly(val) {
   if (!val) return null
@@ -190,13 +191,13 @@ export default function DrugDetailModal({
   onClose,
   onDrugUpdated,
 }) {
+  const toast = useToast()
   const [activeTab, setActiveTab] = useState('registration') // 'registration' | 'details' | 'monograph'
   const [data, setData] = useState(null)
   const [loadingDetail, setLoadingDetail] = useState(false)
   const [togglingActive, setTogglingActive] = useState(false)
   const [submittingEdit, setSubmittingEdit] = useState(false)
   const [errorMsg, setErrorMsg] = useState(null)
-  const [successMsg, setSuccessMsg] = useState(null)
 
   // Edit mode state
   const [isEditing, setIsEditing] = useState(false)
@@ -274,7 +275,6 @@ export default function DrugDetailModal({
     if (!open || !drug) {
       setData(null)
       setErrorMsg(null)
-      setSuccessMsg(null)
       setIsEditing(false)
       setActiveTab('registration')
       setShowActiveConfirm(false)
@@ -285,7 +285,6 @@ export default function DrugDetailModal({
 
     setData(drug)
     setErrorMsg(null)
-    setSuccessMsg(null)
     setIsEditing(false)
     setActiveTab('registration')
 
@@ -368,7 +367,6 @@ export default function DrugDetailModal({
     if (!drugId) return
     setTogglingActive(true)
     setErrorMsg(null)
-    setSuccessMsg(null)
 
     const nextState = !isActive
     try {
@@ -376,7 +374,7 @@ export default function DrugDetailModal({
       const updated = { ...data, is_active: nextState }
       setData(updated)
       setShowActiveConfirm(false)
-      setSuccessMsg(
+      toast.success(
         nextState
           ? 'Đã hiển thị lại thuốc cho người dùng tra cứu.'
           : 'Đã ẩn thuốc khỏi danh mục người dùng.'
@@ -392,7 +390,6 @@ export default function DrugDetailModal({
   const handleStartEdit = () => {
     setIsEditing(true)
     setErrorMsg(null)
-    setSuccessMsg(null)
   }
 
   const handleCancelEdit = () => {
@@ -442,7 +439,6 @@ export default function DrugDetailModal({
     if (!drugId) return
     setSubmittingEdit(true)
     setErrorMsg(null)
-    setSuccessMsg(null)
 
     try {
       const payload = {
@@ -456,7 +452,7 @@ export default function DrugDetailModal({
       setInitialEditForm(nextInitial)
       setEditForm(nextInitial)
       setIsEditing(false)
-      setSuccessMsg('Đã lưu thay đổi thông tin thuốc thành công.')
+      toast.success('Đã lưu thay đổi thông tin thuốc thành công.')
       if (onDrugUpdated) onDrugUpdated({ ...data, ...payload, ...updatedData })
     } catch (err) {
       setErrorMsg(`Lỗi khi lưu thông tin: ${err.message}`)
@@ -503,23 +499,10 @@ export default function DrugDetailModal({
         onClick={(e) => e.stopPropagation()}
       >
         {/* ── 1. MODAL HEADER ── */}
-        <div
-          style={{
-            padding: '16px 20px',
-            borderBottom: '1px solid var(--line)',
-            display: 'flex',
-            alignItems: 'flex-start',
-            justifyContent: 'space-between',
-            background: '#fff',
-            gap: 16,
-          }}
-        >
+        <div className="drug-detail-header">
           {/* Cột trái: Tên thuốc & Trạng thái */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <h2
-              id="drug-detail-title"
-              style={{ fontSize: 16, fontWeight: 600, color: 'var(--ink)', margin: 0 }}
-            >
+          <div className="drug-detail-heading">
+            <h2 id="drug-detail-title">
               {data.ten_thuoc || 'Chi tiết thuốc'}
             </h2>
 
@@ -539,29 +522,22 @@ export default function DrugDetailModal({
           </div>
 
           {/* Cột phải: Các nút thao tác Header */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div className="drug-detail-actions">
             {/* Nút Ẩn / Hiển thị lại */}
             <button
               type="button"
               className={`btn ${isActive ? 'secondary' : 'primary'}`}
               onClick={() => setShowActiveConfirm(true)}
               disabled={togglingActive}
-              style={{
-                padding: '5px 12px',
-                fontSize: 12.5,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-              }}
             >
               {isActive ? (
                 <>
-                  <EyeOff style={{ width: 13, height: 13 }} />
+                  <EyeOff aria-hidden="true" />
                   <span>Ẩn khỏi người dùng</span>
                 </>
               ) : (
                 <>
-                  <Eye style={{ width: 13, height: 13 }} />
+                  <Eye aria-hidden="true" />
                   <span>Hiển thị lại</span>
                 </>
               )}
@@ -573,29 +549,21 @@ export default function DrugDetailModal({
                 type="button"
                 className="btn secondary"
                 onClick={handleStartEdit}
-                style={{
-                  padding: '5px 12px',
-                  fontSize: 12.5,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 5,
-                }}
               >
-                <Edit3 style={{ width: 13, height: 13 }} />
+                <Edit3 aria-hidden="true" />
                 <span>Chỉnh sửa</span>
               </button>
             )}
-
-            {/* Nút đóng X */}
-            <button
-              type="button"
-              className="ud-head-close"
-              onClick={handleRequestClose}
-              aria-label="Đóng modal"
-            >
-              <X style={{ width: 16, height: 16 }} />
-            </button>
           </div>
+
+          <button
+            type="button"
+            className="ud-head-close"
+            onClick={handleRequestClose}
+            aria-label="Đóng modal"
+          >
+            <X style={{ width: 16, height: 16 }} aria-hidden="true" />
+          </button>
         </div>
 
         {/* ── 2. THANH TAB ĐIỀU HƯỚNG (Bỏ icon) ── */}
@@ -660,25 +628,6 @@ export default function DrugDetailModal({
             >
               <AlertCircle style={{ width: 14, height: 14, flexShrink: 0 }} />
               <span>{errorMsg}</span>
-            </div>
-          )}
-
-          {successMsg && (
-            <div
-              style={{
-                padding: '9px 12px',
-                background: '#f0fdf4',
-                border: '1px solid #bbf7d0',
-                color: '#15803d',
-                borderRadius: 6,
-                fontSize: 12.5,
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-              }}
-            >
-              <Check style={{ width: 14, height: 14, flexShrink: 0 }} />
-              <span>{successMsg}</span>
             </div>
           )}
 

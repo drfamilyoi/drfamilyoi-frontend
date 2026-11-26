@@ -5094,17 +5094,80 @@ textarea:focus-visible {
     background: #d97706
 }
 
-.pa-toast {
-    padding: 10px 14px;
-    background: #eef7ee;
-    border: 1px solid #c2e2c2;
-    color: #2e5b30;
-    border-radius: 6px;
-    margin-bottom: 14px;
-    font-size: 13px;
+.toast-stack {
+    position: fixed;
+    top: max(16px, env(safe-area-inset-top));
+    right: max(16px, env(safe-area-inset-right));
+    width: min(400px, calc(100vw - 32px));
+    z-index: 11000;
+    display: grid;
+    gap: 8px;
+    pointer-events: none;
+}
+
+.app-toast {
     display: flex;
     align-items: center;
-    justify-content: space-between
+    gap: 10px;
+    padding: 4px 4px 4px 14px;
+    border: 1px solid;
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+    font-size: 14px;
+    line-height: 1.5;
+    pointer-events: auto;
+}
+
+.app-toast.success {
+    background: #eef7ee;
+    border-color: #c2e2c2;
+    color: #2e5b30;
+}
+
+.app-toast.error {
+    background: #fef2f2;
+    border-color: #fca5a5;
+    color: #991b1b;
+}
+
+.app-toast.info {
+    background: #eff6ff;
+    border-color: #bfdbfe;
+    color: #1e40af;
+}
+
+.app-toast svg {
+    flex: none;
+    width: 18px;
+    height: 18px;
+}
+
+.app-toast span {
+    flex: 1;
+    overflow-wrap: anywhere;
+}
+
+.app-toast button {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+}
+
+.app-toast button:hover {
+    background: rgba(0, 0, 0, 0.06);
+}
+
+.app-toast button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
 }
 
 @media(max-width:900px) {
@@ -5767,6 +5830,27 @@ textarea:focus-visible {
     color: var(--ink);
 }
 
+.pharmacist-pharmacy-note {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 5px;
+    color: #79531e;
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.pharmacist-pharmacy-note svg {
+    flex: none;
+    width: 13px;
+    height: 13px;
+    margin-top: 2px;
+}
+
+.ut-cell-text > .pharmacist-pharmacy-note {
+    display: flex;
+    margin-top: 4px;
+}
+
 .ut-cell-muted {
     font-size: 12.5px;
     color: var(--muted);
@@ -5939,6 +6023,68 @@ textarea:focus-visible {
 .ud-head-close:hover {
     background: #f3f4f6;
     color: #111827;
+}
+
+.drug-detail-header {
+    display: grid;
+    grid-template: "heading actions close" / minmax(0, 1fr) auto auto;
+    align-items: start;
+    gap: 12px;
+    flex-shrink: 0;
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--line);
+}
+
+.drug-detail-heading {
+    grid-area: heading;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+}
+
+.drug-detail-heading h2 {
+    margin: 0;
+    color: var(--ink);
+    font-size: 16px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+.drug-detail-actions {
+    grid-area: actions;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.drug-detail-actions .btn {
+    min-height: 44px;
+    padding: 0 12px;
+    font-size: 12.5px;
+    white-space: nowrap;
+}
+
+.drug-detail-actions .btn svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+}
+
+.drug-detail-header .ud-head-close {
+    grid-area: close;
+    width: 44px;
+    height: 44px;
+    margin: 0;
+}
+
+@media (max-width: 680px) {
+    .drug-detail-header {
+        grid-template:
+            "heading close" auto
+            "actions actions" auto / minmax(0, 1fr) auto;
+        padding: 12px 16px;
+    }
 }
 
 /* ── FamilyGraph Enhancements ── */

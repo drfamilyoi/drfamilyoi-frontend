@@ -4,7 +4,7 @@ import { AlertTriangle, BookOpen, CheckCircle2 } from 'lucide-react'
  * DrugStats component
  * 3 thẻ thống kê tổng quan:
  * 1. Tổng số thuốc trong hệ thống
- * 2. Còn hiệu lực
+ * 2. Đang mở tra cứu trên hệ thống
  * 3. Hết hạn số đăng ký
  * Cố định, không thể click, đồng bộ với ReportStats.
  */
@@ -17,27 +17,21 @@ export default function DrugStats({ stats = {} }) {
     {
       label: 'TỔNG SỐ THUỐC',
       value: total,
-      detail: `${active} thuốc sẵn sàng tra cứu trong hệ thống`,
+      detail: 'Gồm cả thuốc đang mở tra cứu và thuốc đã ẩn',
       icon: BookOpen,
       danger: false,
     },
     {
-      label: 'CÒN HIỆU LỰC',
+      label: 'ĐANG MỞ TRA CỨU',
       value: active,
-      detail:
-        total > 0
-          ? `${((active / total) * 100).toFixed(1).replace(/\.0$/, '')}% danh mục thuốc đang mở`
-          : 'Còn hiệu lực lưu hành',
+      detail: 'Thuốc đang hiển thị cho người dùng tra cứu',
       icon: CheckCircle2,
       danger: false,
     },
     {
       label: 'HẾT HẠN SĐK',
       value: expiredCount,
-      detail:
-        expiredCount > 0
-          ? `${expiredCount} thuốc cần rà soát hạn pháp lý`
-          : 'Tất cả SĐK còn hiệu lực',
+      detail: 'Tính theo hạn số đăng ký, kể cả thuốc đang mở tra cứu',
       icon: AlertTriangle,
       danger: expiredCount > 0,
     },

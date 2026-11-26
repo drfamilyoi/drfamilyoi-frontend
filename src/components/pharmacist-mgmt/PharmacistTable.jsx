@@ -1,5 +1,5 @@
 import { useMemo, useState, useEffect } from 'react'
-import { ChevronRight, Loader2, Lock, Search, Stethoscope, Unlock } from 'lucide-react'
+import { AlertCircle, ChevronRight, Loader2, Lock, Search, Stethoscope, Unlock } from 'lucide-react'
 import { isExpired } from './PharmacistDetailModal'
 import { getDocumentSignedUrl } from '../pharmacist/approvalUtils'
 
@@ -288,9 +288,6 @@ export default function PharmacistTable({
                         <div className="ut-person-text">
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                             <strong title={fullName}>DS. {fullName}</strong>
-                            {p.pharmacy?.needs_admin_details && (
-                              <span className="status-pill warn">Thiếu thông tin nhà thuốc</span>
-                            )}
                             {p.flagStatus === 'FLAGGED' && (
                               <span
                                 className="status-pill warn"
@@ -306,8 +303,14 @@ export default function PharmacistTable({
                       </div>
                     </td>
 
-                    <td className="ut-cell-text" title={workplace}>
-                      {workplace}
+                    <td className="ut-cell-text">
+                      <span title={workplace}>{workplace}</span>
+                      {p.pharmacy?.needs_admin_details && (
+                        <span className="pharmacist-pharmacy-note">
+                          <AlertCircle aria-hidden="true" />
+                          Thiếu thông tin nhà thuốc
+                        </span>
+                      )}
                     </td>
 
                     <td className="ut-role" title={specs.join(', ')}>

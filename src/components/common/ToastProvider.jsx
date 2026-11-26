@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { AlertTriangle, CheckCircle2, Info, X } from 'lucide-react'
 import { ToastContext } from '../../hooks/useToast'
 
@@ -41,20 +42,23 @@ export default function ToastProvider({ children }) {
   return (
     <ToastContext.Provider value={api}>
       {children}
-      <div className="toast-stack" aria-live="polite">
-        {toasts.map(({ id, type, message }) => {
-          const Icon = ICONS[type]
-          return (
-            <div key={id} className={`app-toast ${type}`} role={type === 'error' ? 'alert' : 'status'}>
-              <Icon aria-hidden="true" />
-              <span>{message}</span>
-              <button type="button" onClick={() => dismiss(id)} aria-label="Đóng thông báo">
-                <X aria-hidden="true" />
-              </button>
-            </div>
-          )
-        })}
-      </div>
+      {createPortal(
+        <div className="toast-stack" aria-live="polite">
+          {toasts.map(({ id, type, message }) => {
+            const Icon = ICONS[type]
+            return (
+              <div key={id} className={`app-toast ${type}`} role={type === 'error' ? 'alert' : 'status'}>
+                <Icon aria-hidden="true" />
+                <span>{message}</span>
+                <button type="button" onClick={() => dismiss(id)} aria-label="Đóng thông báo">
+                  <X aria-hidden="true" />
+                </button>
+              </div>
+            )
+          })}
+        </div>,
+        document.body
+      )}
     </ToastContext.Provider>
   )
 }

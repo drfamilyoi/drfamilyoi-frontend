@@ -29,12 +29,14 @@ import BroadcastEditModal from '../components/broadcast/BroadcastEditModal'
 import BroadcastResultView from '../components/broadcast/BroadcastResultView'
 import BroadcastHistoryTable from '../components/broadcast/BroadcastHistoryTable'
 import BroadcastDetailDrawer from '../components/broadcast/BroadcastDetailDrawer'
+import { useToast } from '../hooks/useToast'
 
 /**
  * BroadcastNotification Page
  * Trang Quản trị viên phát sóng thông báo đẩy (Broadcast Push Notification) qua Google FCM
  */
 export default function BroadcastNotification() {
+  const toast = useToast()
   const [activeTab, setActiveTab] = useState('compose') // 'compose' | 'history'
 
   // Form compose states
@@ -47,8 +49,6 @@ export default function BroadcastNotification() {
 
   // Errors inline
   const [fieldErrors, setFieldErrors] = useState({})
-  const [globalError, setGlobalError] = useState(null)
-  const [toast, setToast] = useState(null)
 
   // Audience preview state (API 1)
   const [previewData, setPreviewData] = useState(null)
@@ -79,13 +79,6 @@ export default function BroadcastNotification() {
   const [editingBroadcast, setEditingBroadcast] = useState(null)
   const [cancelTarget, setCancelTarget] = useState(null)
   const [cancelling, setCancelling] = useState(false)
-
-  // Auto-dismiss toast
-  useEffect(() => {
-    if (!toast) return
-    const timer = setTimeout(() => setToast(null), 5000)
-    return () => clearTimeout(timer)
-  }, [toast])
 
   // Cảnh báo khi người dùng rời trang trong lúc đang gửi
   useEffect(() => {
@@ -173,7 +166,6 @@ export default function BroadcastNotification() {
 
   // Handle open confirm modal
   const handleOpenConfirm = async () => {
-    setGlobalError(null)
     if (!validateForm()) return
 
     // Refresh preview một lần nữa ngay trước khi mở dialog xác nhận để có số liệu mới nhất
@@ -185,7 +177,6 @@ export default function BroadcastNotification() {
   // Handle Send / Schedule Broadcast (API 2)
   const handleConfirmSend = async () => {
     setSending(true)
-    setGlobalError(null)
 
     try {
       const payload = {
@@ -201,7 +192,7 @@ export default function BroadcastNotification() {
       const res = await createBroadcast(payload)
       setConfirmModalOpen(false)
       setSendResult(res)
-      setToast(
+      toast.success(
         sendMode === 'schedule'
           ? 'Đã lên lịch gửi thông báo thành công!'
           : 'Đã phát thông báo thành công đến hệ thống người dùng!'
@@ -229,7 +220,7 @@ export default function BroadcastNotification() {
         fetchHistory(1)
       }
 
-      setGlobalError(errorMsg)
+      toast.error(errorMsg)
       setConfirmModalOpen(false)
     } finally {
       setSending(false)
@@ -244,7 +235,6 @@ export default function BroadcastNotification() {
     setSendMode('now')
     setScheduledAtLocal(getDefaultVnScheduleLocalValue())
     setFieldErrors({})
-    setGlobalError(null)
     setSendResult(null)
     setPreviewData(null)
   }
@@ -338,17 +328,16 @@ export default function BroadcastNotification() {
   const handleConfirmCancel = async () => {
     if (!cancelTarget) return
     setCancelling(true)
-    setGlobalError(null)
     try {
       await cancelBroadcast(cancelTarget.id)
       setCancelTarget(null)
-      setToast('Đã huỷ lịch gửi thông báo.')
+      toast.success('Đã huỷ lịch gửi thông báo.')
       fetchHistory(historyPagination.page, historyPagination.size)
     } catch (err) {
       const status = err?.status || err?.response?.status
       const msg = extractApiErrorMessage(err, 'Không thể huỷ lịch gửi thông báo.')
       setCancelTarget(null)
-      setGlobalError(msg)
+      toast.error(msg)
       if (status === 409 || status === 404) {
         fetchHistory(historyPagination.page, historyPagination.size)
       }
@@ -396,28 +385,6 @@ export default function BroadcastNotification() {
           </button>
         </div>
       </header>
-
-      {/* ── Toast thông báo ── */}
-      {toast && (
-        <div className="pa-toast" role="status" style={{ marginBottom: 16 }}>
-          <span>✓ {toast}</span>
-          <button
-            type="button"
-            onClick={() => setToast(null)}
-            style={{ background: 'transparent', border: 0, cursor: 'pointer', color: 'inherit' }}
-            aria-label="Đóng thông báo"
-          >
-            ✕
-          </button>
-        </div>
-      )}
-
-      {/* ── Lỗi toàn cục nếu có ── */}
-      {globalError && (
-        <div className="error-strip" role="alert" style={{ marginBottom: 16 }}>
-          <span>⚠ {globalError}</span>
-        </div>
-      )}
 
       {/* ══════════════════════════════════════════════════════════════
           TAB 1: SOẠN & GỬI THÔNG BÁO (BỐ CỤC 2 CỘT)
@@ -590,11 +557,9 @@ export default function BroadcastNotification() {
           onRefresh={() => fetchHistory(historyPagination.page, historyPagination.size)}
           onViewDetail={handleOpenDetail}
           onEdit={(row) => {
-            setGlobalError(null)
             setEditingBroadcast(row)
           }}
           onCancelSchedule={(row) => {
-            setGlobalError(null)
             setCancelTarget(row)
           }}
           onSwitchToCompose={() => setActiveTab('compose')}
@@ -624,11 +589,11 @@ export default function BroadcastNotification() {
         onClose={() => setEditingBroadcast(null)}
         onUpdated={() => {
           setEditingBroadcast(null)
-          setToast('Đã cập nhật lịch gửi thông báo thành công.')
+          toast.success('Đã cập nhật lịch gửi thông báo thành công.')
           fetchHistory(historyPagination.page, historyPagination.size)
         }}
         onConflict={(msg) => {
-          setGlobalError(msg)
+          toast.error(msg)
           fetchHistory(historyPagination.page, historyPagination.size)
         }}
       />

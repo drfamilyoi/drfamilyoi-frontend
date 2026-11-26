@@ -24,7 +24,7 @@ function initials(name = '') {
  * Pop up modal hiển thị chi tiết bảng lương chi trả dược sĩ (DFOI-17, DFOI-309, DFOI-379),
  * đồng bộ thiết kế với PaymentDetailModal và UserDetailModal.
  */
-export default function PayoutDetailModal({ payout, avatar, onClose, onApprove, onRetry, saving }) {
+export default function PayoutDetailModal({ payout, avatar, onClose, onApprove, onRetry, saving, actionError }) {
   useEffect(() => {
     const onKey = (e) => {
       if (e.key === 'Escape' && !saving) {
@@ -142,6 +142,12 @@ export default function PayoutDetailModal({ payout, avatar, onClose, onApprove, 
         {/* ── 2. MODAL BODY ── */}
         <div style={{ display: 'block', margin: 0, padding: 24, overflowY: 'auto', flex: 1, background: '#fff' }}>
           <div className="ud-stack">
+            {actionError && (
+              <div className="error-strip" role="alert" style={{ margin: 0 }}>
+                <AlertTriangle className="icon-sm" aria-hidden="true" />
+                <span>{actionError}</span>
+              </div>
+            )}
             {/* Hero banner */}
             <header className="ud-hero">
               <span className="ud-hero-avatar" aria-hidden="true">

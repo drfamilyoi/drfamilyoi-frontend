@@ -14,6 +14,7 @@ import ReportStats from '../components/report-mgmt/ReportStats'
 import ReportTable from '../components/report-mgmt/ReportTable'
 import ReportDetailModal from '../components/report-mgmt/ReportDetailModal'
 import RoutingRulesModal from '../components/report-mgmt/RoutingRulesModal'
+import { useToast } from '../hooks/useToast'
 import {
   DEFAULT_ROUTING_RULES,
   resolveReportQueue,
@@ -28,6 +29,7 @@ import {
  * Phân luồng hàng chờ (Routing queues), mức độ ưu tiên và gán người xử lý.
  */
 export default function ReportManagement() {
+  const toast = useToast()
   const location = useLocation()
   const [reports, setReports] = useState([])
   const [allRawReports, setAllRawReports] = useState([])
@@ -49,7 +51,6 @@ export default function ReportManagement() {
 
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
-  const [toast, setToast] = useState(null)
   const [openRoutingRules, setOpenRoutingRules] = useState(false)
   const [claimingId, setClaimingId] = useState(null)
   const [selectedReport, setSelectedReport] = useState(() => {
@@ -194,13 +195,6 @@ export default function ReportManagement() {
     }
   }, [])
 
-  // Auto dismiss toast sau 4 giây
-  useEffect(() => {
-    if (!toast) return
-    const timer = setTimeout(() => setToast(null), 4000)
-    return () => clearTimeout(timer)
-  }, [toast])
-
   const fetchReports = useCallback(
     async (
       currentPage = pagination.page,
@@ -312,7 +306,7 @@ export default function ReportManagement() {
   }
 
   const handleReportUpdated = (updatedReport, message) => {
-    if (message) setToast(message)
+    if (message) toast.success(message)
 
     const idB = String(updatedReport?.id || updatedReport?._id || updatedReport?.reference || '')
     if (idB) {
@@ -341,16 +335,15 @@ export default function ReportManagement() {
     const reportId = rep.id || rep._id
     if (!reportId) return
     setClaimingId(reportId)
-    setError(null)
     try {
       await claimAdminReport(reportId)
-      setToast('Đã nhận xử lý ca khiếu nại thành công.')
+      toast.success('Đã nhận xử lý ca khiếu nại thành công.')
       fetchReports(pagination.page, filters)
     } catch (err) {
       if (err?.response?.status === 409 || err?.status === 409) {
-        setError('Ca khiếu nại đã có người nhận')
+        toast.error('Ca khiếu nại đã có người nhận.')
       } else {
-        setError(err.message || 'Không thể nhận ca khiếu nại.')
+        toast.error('Không thể nhận ca khiếu nại. Vui lòng thử lại.')
       }
       fetchReports(pagination.page, filters)
     } finally {
@@ -424,31 +417,10 @@ export default function ReportManagement() {
         </div>
       </header>
 
-      {/* ── ERROR STRIP / TOAST THÔNG BÁO ── */}
+      {/* ── LỖI TẢI DANH SÁCH ── */}
       {error && (
         <div className="error-strip" role="alert" style={{ marginBottom: 14 }}>
           <span>⚠ {error}</span>
-        </div>
-      )}
-
-      {toast && (
-        <div className="pa-toast" role="status" style={{ marginBottom: 14 }}>
-          <span>✓ {typeof toast === 'string' ? toast : toast?.text || toast?.message || 'Thao tác thành công'}</span>
-          <button
-            type="button"
-            onClick={() => setToast(null)}
-            style={{
-              background: 'transparent',
-              border: 0,
-              cursor: 'pointer',
-              color: 'inherit',
-              padding: '0 4px',
-              fontSize: 14,
-            }}
-            aria-label="Đóng thông báo"
-          >
-            ✕
-          </button>
         </div>
       )}
 
@@ -509,7 +481,7 @@ export default function ReportManagement() {
           const finalCount = backendCount ?? localChangedCount
 
           setPagination((prev) => ({ ...prev, page: 0 }))
-          setToast(
+          toast.success(
             finalCount > 0
               ? `Đã lưu quy tắc định tuyến, kiểm tra lại toàn bộ hàng chờ và cập nhật ${finalCount} khiếu nại.`
               : 'Đã lưu quy tắc định tuyến và kiểm tra, sắp xếp lại toàn bộ hàng chờ.'

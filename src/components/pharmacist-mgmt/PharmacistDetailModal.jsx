@@ -31,6 +31,7 @@ import {
 } from '../../services/api'
 import { getDocumentSignedUrl } from '../pharmacist/approvalUtils'
 import PharmacistFlagPanel from './PharmacistFlagModal'
+import { useToast } from '../../hooks/useToast'
 
 export function isExpired(val) {
   if (val === null || val === undefined || val === '') return false
@@ -110,6 +111,7 @@ function Row({ label, children, isMono = false }) {
  * Từ 086 chỉ hiện trên hồ sơ, không quyết định giá.
  */
 function YearsEditor({ pharmacistId, years }) {
+  const toast = useToast()
   const [value, setValue] = useState(years)
   const [draft, setDraft] = useState('')
   const [editing, setEditing] = useState(false)
@@ -125,6 +127,7 @@ function YearsEditor({ pharmacistId, years }) {
       await setPharmacistYearsExperience(pharmacistId, n)
       setValue(n)
       setEditing(false)
+      toast.success('Đã cập nhật số năm kinh nghiệm của dược sĩ.')
     } catch (e) {
       setError(e.message || 'Lưu không thành công.')
     } finally {
@@ -1731,7 +1734,10 @@ export default function PharmacistDetailModal({
                       <Row label="Nơi công tác">{workplace}</Row>
                       {pharmacy?.needs_admin_details && (
                         <Row label="Nhà thuốc">
-                          <span className="ud-state warn">Thiếu thông tin nhà thuốc</span>
+                          <span className="pharmacist-pharmacy-note">
+                            <AlertCircle aria-hidden="true" />
+                            Thiếu thông tin nhà thuốc
+                          </span>
                         </Row>
                       )}
                       {pharmacy?.address && <Row label="Địa chỉ nhà thuốc">{pharmacy.address}</Row>}

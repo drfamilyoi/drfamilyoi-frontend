@@ -7,6 +7,7 @@ import {
   Sparkles,
 } from 'lucide-react'
 import { supabase } from '../services/supabase'
+import { useToast } from '../hooks/useToast'
 
 // ── Helper giải mã payload JWT an toàn ──
 function parseJwt(token) {
@@ -30,6 +31,7 @@ function parseJwt(token) {
  * Trang đăng nhập quản trị viên DrFamilyOi kết nối Supabase Auth và xác thực quyền ADMIN từ Auth Hook.
  */
 export default function Login({ onLogin }) {
+  const toast = useToast()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
@@ -210,7 +212,7 @@ export default function Login({ onLogin }) {
             <button
               type="button"
               onClick={() =>
-                alert(
+                toast.info(
                   'Vui lòng liên hệ bộ phận IT Quản trị DrFamilyOi để thiết lập lại mật khẩu.'
                 )
               }

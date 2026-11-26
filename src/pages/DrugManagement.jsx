@@ -17,6 +17,7 @@ import DrugStats from '../components/drug-mgmt/DrugStats'
 import DrugTable from '../components/drug-mgmt/DrugTable'
 import DrugDetailModal from '../components/drug-mgmt/DrugDetailModal'
 import DrugImportModal from '../components/drug-mgmt/DrugImportModal'
+import { useToast } from '../hooks/useToast'
 
 function getShortDrugName(name = '', maxLength = 35) {
   if (!name) return 'thuốc'
@@ -50,11 +51,11 @@ function calculateStats(list) {
 }
 
 export default function DrugManagement() {
+  const toast = useToast()
   const location = useLocation()
   const [drugs, setDrugs] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
-  const [toast, setToast] = useState(null)
 
   // 3 Thẻ chỉ số tổng quan hệ thống (lấy trực tiếp từ API statsRes)
   const [stats, setStats] = useState({
@@ -156,7 +157,7 @@ export default function DrugManagement() {
 
         // Sử dụng trực tiếp dữ liệu từ statsRes để render các thẻ Card:
         // Card 1: statsRes.total
-        // Card 2: statsRes.active (tỷ lệ: (statsRes.active / statsRes.total) * 100)
+        // Card 2: statsRes.active (thuốc đang mở tra cứu)
         // Card 3: statsRes.expired (hoặc statsRes.expired_or_withdrawn)
         if (statsRes) {
           const s = statsRes?.data || statsRes
@@ -221,11 +222,11 @@ export default function DrugManagement() {
       )
       // Cập nhật lại chỉ số tổng quan và danh sách từ backend
       fetchDrugs(pagination.page, pagination.size)
-      setToast(
+      toast.success(
         `Đã ${nextActive ? 'kích hoạt lưu hành' : 'tạm ngưng'} thuốc "${getShortDrugName(drug.ten_thuoc)}" thành công.`
       )
-    } catch (err) {
-      alert(`Không thể thay đổi trạng thái: ${err.message}`)
+    } catch {
+      toast.error('Không thể thay đổi trạng thái thuốc. Vui lòng thử lại.')
     }
   }
 
@@ -234,9 +235,9 @@ export default function DrugManagement() {
     setDownloadingTemplate(true)
     try {
       await downloadDrugImportTemplate()
-      setToast('Tải file mẫu CSV thành công.')
-    } catch (err) {
-      alert(`Không thể tải file mẫu: ${err.message}`)
+      toast.success('Tải file mẫu CSV thành công.')
+    } catch {
+      toast.error('Không thể tải file mẫu CSV. Vui lòng thử lại.')
     } finally {
       setDownloadingTemplate(false)
     }
@@ -244,7 +245,7 @@ export default function DrugManagement() {
 
   // Handle import success callback
   const handleImportSuccess = (report) => {
-    setToast(
+    toast.success(
       `Nhập CSV hoàn tất: Đã tạo mới ${report.created || 0} thuốc, cập nhật ${report.updated || 0} thuốc.`
     )
     fetchDrugs(1, pagination.size)
@@ -260,7 +261,6 @@ export default function DrugManagement() {
       })
     )
     fetchDrugs(pagination.page, pagination.size)
-    setToast(`Đã lưu thay đổi cho thuốc "${getShortDrugName(updated.ten_thuoc)}"`)
   }
 
   return (
@@ -307,20 +307,6 @@ export default function DrugManagement() {
         </div>
       </header>
 
-      {/* ── Thông báo Toast ── */}
-      {toast && (
-        <div className="pa-toast" role="status" style={{ marginBottom: 16 }}>
-          <span>✓ {toast}</span>
-          <button
-            type="button"
-            onClick={() => setToast(null)}
-            style={{ background: 'transparent', border: 0, cursor: 'pointer', color: 'inherit' }}
-          >
-            ✕
-          </button>
-        </div>
-      )}
-
       {/* ── Thông báo lỗi nếu có ── */}
       {error && (
         <div className="error-strip" role="alert" style={{ marginBottom: 16 }}>
@@ -328,7 +314,7 @@ export default function DrugManagement() {
         </div>
       )}
 
-      {/* ── 4 Thẻ chỉ số tổng quan ── */}
+      {/* ── 3 Thẻ chỉ số tổng quan ── */}
       <DrugStats stats={stats} />
 
       {/* ── Bảng danh mục thuốc & Bộ lọc ── */}
