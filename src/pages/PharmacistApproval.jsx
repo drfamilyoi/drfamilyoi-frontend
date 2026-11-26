@@ -15,6 +15,7 @@ import DocumentModal from '../components/pharmacist/DocumentModal'
 import ReviewModal from '../components/pharmacist/ReviewModal'
 import PharmacistDetailModal from '../components/pharmacist-mgmt/PharmacistDetailModal'
 import PharmacistActionModal from '../components/pharmacist-mgmt/PharmacistActionModal'
+import { useToast } from '../hooks/useToast'
 import {
   getDocumentSignedUrl,
   getAppEmail,
@@ -25,12 +26,12 @@ import {
 } from '../components/pharmacist/approvalUtils'
 
 export default function PharmacistApproval() {
+  const toast = useToast()
   const location = useLocation()
   const [targetOpenId] = useState(() => location.state?.openId || null)
   const [allApps, setAllApps] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
-  const [toast, setToast] = useState(null)
   const [filter, setFilter] = useState('ALL')
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState(() => location.state?.openItem || null)
@@ -202,9 +203,10 @@ export default function PharmacistApproval() {
       }
       setAllApps((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)))
       setSelected((prev) => (prev?.id === id ? { ...prev, ...patch } : prev))
+      toast.success('Đã chạy lại kiểm tra hồ sơ dược sĩ.')
     } catch (err) {
       if (err.code === 'ECONNABORTED') fetchApps()
-      alert(`Không chạy lại được: ${err.response?.data?.error || err.message}`)
+      toast.error('Không thể chạy lại kiểm tra hồ sơ. Vui lòng thử lại.')
     } finally {
       setRechecking((cur) => (cur === id ? null : cur))
     }
@@ -225,7 +227,7 @@ export default function PharmacistApproval() {
           notes: reviewModal.notes,
         })
         newStatus = 'CHANGES_REQUESTED'
-        setToast(`Đã gửi yêu cầu bổ sung hồ sơ Dược sĩ ${getAppName(selected)}.`)
+        toast.success(`Đã gửi yêu cầu bổ sung hồ sơ Dược sĩ ${getAppName(selected)}.`)
       } else {
         const isApprove = reviewModal.action === 'approve' || reviewModal.approve
         await reviewPharmacistApplication(selected.id, {
@@ -234,7 +236,7 @@ export default function PharmacistApproval() {
           acknowledged: reviewModal.acknowledged,
         })
         newStatus = isApprove ? 'APPROVED' : 'REJECTED'
-        setToast(
+        toast.success(
           isApprove
             ? `Đã phê duyệt hồ sơ Dược sĩ ${getAppName(selected)}.`
             : `Đã từ chối hồ sơ Dược sĩ ${getAppName(selected)}.`
@@ -268,10 +270,10 @@ export default function PharmacistApproval() {
     } catch (err) {
       const msg = err.response?.data?.error || err.message || ''
       if (msg.includes('precheck not passed')) {
-        alert('Hồ sơ chưa qua kiểm tra trước — tải lại để xem kết quả mới nhất.')
+        toast.error('Hồ sơ chưa qua kiểm tra. Vui lòng xem kết quả kiểm tra mới nhất.')
         fetchApps()
       } else {
-        alert(`Thao tác không thành công: ${msg}`)
+        toast.error('Không thể cập nhật kết quả xét duyệt hồ sơ. Vui lòng thử lại.')
       }
       setReviewModal((m) => ({ ...m, submitting: false }))
     }
@@ -285,19 +287,6 @@ export default function PharmacistApproval() {
         counts={counts}
         onRefresh={fetchApps}
       />
-
-      {toast && (
-        <div className="pa-toast" role="status">
-          <span>✓ {toast}</span>
-          <button
-            type="button"
-            onClick={() => setToast(null)}
-            style={{ background: 'transparent', border: 0, cursor: 'pointer', color: 'inherit' }}
-          >
-            ✕
-          </button>
-        </div>
-      )}
 
       {error && (
         <div className="error-strip" role="alert">
@@ -376,10 +365,10 @@ export default function PharmacistApproval() {
           try {
             if (type === 'suspend') {
               await suspendPharmacist(id, reason)
-              setToast(`Đã tạm ngưng tài khoản DS. ${fullName}.`)
+              toast.success(`Đã tạm ngưng tài khoản DS. ${fullName}.`)
             } else {
               await activatePharmacist(id)
-              setToast(`Đã kích hoạt lại tài khoản DS. ${fullName}.`)
+              toast.success(`Đã kích hoạt lại tài khoản DS. ${fullName}.`)
             }
             setActionModal({
               open: false,
@@ -389,8 +378,12 @@ export default function PharmacistApproval() {
               submitting: false,
             })
             fetchApps()
-          } catch (err) {
-            alert(`Thao tác không thành công: ${err.message}`)
+          } catch {
+            toast.error(
+              type === 'suspend'
+                ? 'Không thể tạm ngưng tài khoản dược sĩ. Vui lòng thử lại.'
+                : 'Không thể kích hoạt lại tài khoản dược sĩ. Vui lòng thử lại.'
+            )
             setActionModal((m) => ({ ...m, submitting: false }))
           }
         }}

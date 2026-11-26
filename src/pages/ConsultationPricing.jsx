@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react'
 import { RefreshCcw } from 'lucide-react'
 import { getConsultationPricing, updateConsultationPricing } from '../services/api'
 import { ErrorStrip } from '../components/finance/financeUi'
+import { useToast } from '../hooks/useToast'
 
 export default function ConsultationPricing() {
+  const toast = useToast()
   const [saved, setSaved] = useState(null)
   const [form, setForm] = useState({ rate: '' })
   const [error, setError] = useState(null)
-  const [toast, setToast] = useState(null)
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
   const [reload, setReload] = useState(0)
@@ -34,11 +35,11 @@ export default function ConsultationPricing() {
     setBusy(true)
     try {
       await updateConsultationPricing({ commissionRate: Math.round(rate * 10) / 1000, minConsultationFeeVnd: saved.minConsultationFeeVnd })
-      setToast('Đã lưu cấu hình phí.')
+      toast.success('Đã lưu cấu hình phí.')
       setConfirming(false)
       setReload((n) => n + 1)
-    } catch (e) {
-      setError(e.message || 'Lưu không thành công.')
+    } catch {
+      toast.error('Không thể lưu cấu hình phí. Vui lòng thử lại.')
       setConfirming(false)
     } finally {
       setBusy(false)
@@ -60,15 +61,6 @@ export default function ConsultationPricing() {
           </button>
         </div>
       </header>
-
-      {toast && (
-        <div className="pa-toast" role="status" style={{ marginBottom: 16 }}>
-          <span>✓ {toast}</span>
-          <button type="button" onClick={() => setToast(null)} style={{ background: 'transparent', border: 0, color: 'inherit' }}>
-            ✕
-          </button>
-        </div>
-      )}
 
           <ErrorStrip error={error} onRetry={() => setReload((n) => n + 1)} />
           <section className="panel" style={{ borderRadius: 8, padding: 20, maxWidth: 560 }}>

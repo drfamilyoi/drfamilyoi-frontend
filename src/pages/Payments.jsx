@@ -12,6 +12,7 @@ import { Drawer, EmptyRow, ErrorStrip, LoadingRow, Pager, Person, Rows, StatusDo
 import PaymentStats from '../components/finance/PaymentStats'
 import PaymentDetailModal from '../components/finance/PaymentDetailModal'
 import { dateTime, GATEWAYS, PACKAGES, vnd } from '../components/finance/finance'
+import { useToast } from '../hooks/useToast'
 
 const PAGE_SIZE = 20
 const TABS = [
@@ -320,23 +321,12 @@ const CONSULT_STATUS = {
 }
 const CHANNEL = { CHAT: 'Chat', VOICE: 'Gọi thoại', VIDEO: 'Gọi video' }
 
-function Toast({ text, onClose }) {
-  if (!text) return null
-  return (
-    <div className="pa-toast" role="status" style={{ marginBottom: 16 }}>
-      <span>✓ {text}</span>
-      <button type="button" onClick={onClose} style={{ background: 'transparent', border: 0, color: 'inherit' }}>
-        ✕
-      </button>
-    </div>
-  )
-}
-
 /**
  * Thanh toán tư vấn trả trước (082, DFOI-328 mục 2–3). PAID = tiền đang giữ tới khi phiên chốt.
  * "Chỉ hoàn tiền lỗi" = hoàn tiền tự động đã thử hết lượt (`refund_escalated_at`); Admin thử lại ở drawer.
  */
 function ConsultationPayments({ reload }) {
+  const toast = useToast()
   const [status, setStatus] = useState('')
   const [escalated, setEscalated] = useState(false)
   const [page, setPage] = useState(0)
@@ -344,7 +334,6 @@ function ConsultationPayments({ reload }) {
   const [selected, setSelected] = useState(null)
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState(null)
-  const [toast, setToast] = useState(null)
   const patientAvatars = useAvatars(getPatients, patientId, patientAvatar, reload)
   const pharmAvatars = useAvatars(getPharmacists, pharmacistId, pharmacistAvatar, reload)
   const { data, error, loading } = usePage(
@@ -364,7 +353,7 @@ function ConsultationPayments({ reload }) {
     setActionError(null)
     try {
       await retryRefund(selected.id)
-      setToast(`Đã gửi lại lệnh hoàn tiền #${selected.reference}.`)
+      toast.success(`Đã gửi lại lệnh hoàn tiền #${selected.reference}.`)
       setSelected(null)
       setRetry((n) => n + 1)
     } catch (e) {
@@ -376,7 +365,6 @@ function ConsultationPayments({ reload }) {
 
   return (
     <>
-      <Toast text={toast} onClose={() => setToast(null)} />
       <ErrorStrip error={error} onRetry={() => setRetry((n) => n + 1)} />
 
       <section className="panel" style={{ borderRadius: 8, overflow: 'hidden' }}>
@@ -485,7 +473,7 @@ function ConsultationPayments({ reload }) {
             ) : null
           }
         >
-          {actionError && <div className="error-strip">⚠ {actionError}</div>}
+          {actionError && <div className="error-strip" role="alert">⚠ {actionError}</div>}
           <Rows
             rows={[
               ['Bệnh nhân', selected.patient?.full_name],

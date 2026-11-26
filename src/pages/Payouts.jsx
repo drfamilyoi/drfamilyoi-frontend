@@ -13,6 +13,7 @@ import AdjustmentModal from '../components/finance/AdjustmentModal'
 import PayoutDetailModal from '../components/finance/PayoutDetailModal'
 import { monthLabel, vnd } from '../components/finance/finance'
 import { getVnYearMonthString } from '../components/dashboard/timeFilterUtils'
+import { useToast } from '../hooks/useToast'
 
 const PAYOUT_STATUSES = ['PAID', 'PENDING_APPROVAL', 'PROCESSING', 'FAILED']
 
@@ -21,6 +22,7 @@ const PAYOUT_STATUSES = ['PAID', 'PENDING_APPROVAL', 'PROCESSING', 'FAILED']
  * trạng thái Chờ duyệt; Admin duyệt để hệ thống chuyển khoản vào tài khoản đã xác minh, hoặc thử lại khi lỗi.
  */
 export default function Payouts() {
+  const toast = useToast()
   const [period, setPeriod] = useState('')
   const [status, setStatus] = useState('')
   const [search, setSearch] = useState('')
@@ -29,8 +31,8 @@ export default function Payouts() {
   const [counts, setCounts] = useState(null)
   const [avatars, setAvatars] = useState({})
   const [detail, setDetail] = useState(null)
+  const [actionError, setActionError] = useState(null)
   const [saving, setSaving] = useState(false)
-  const [toast, setToast] = useState(null)
   const [adjusting, setAdjusting] = useState(false)
   const [reload, setReload] = useState(0)
 
@@ -118,18 +120,22 @@ export default function Payouts() {
 
   const open = (id) =>
     getPayout(id)
-      .then(setDetail)
+      .then((payout) => {
+        setActionError(null)
+        setDetail(payout)
+      })
       .catch((e) => setResult((prev) => ({ ...prev, error: e.message })))
 
   const approve = async () => {
     setSaving(true)
+    setActionError(null)
     try {
       const updated = await approvePayout(detail.id)
       setDetail(updated)
-      setToast('Đã duyệt bảng lương, hệ thống đang chuyển khoản.')
+      toast.success('Đã duyệt bảng lương, hệ thống đang chuyển khoản.')
       load()
     } catch (e) {
-      setResult((prev) => ({ ...prev, error: e.message || 'Duyệt không thành công.' }))
+      setActionError(e.message || 'Duyệt không thành công.')
     } finally {
       setSaving(false)
     }
@@ -137,13 +143,14 @@ export default function Payouts() {
 
   const retry = async () => {
     setSaving(true)
+    setActionError(null)
     try {
       const updated = await retryPayout(detail.id)
       setDetail(updated)
-      setToast('Đã thử chuyển khoản lại.')
+      toast.success('Đã thử chuyển khoản lại.')
       load()
     } catch (e) {
-      setResult((prev) => ({ ...prev, error: e.message || 'Thử lại không thành công.' }))
+      setActionError(e.message || 'Thử lại không thành công.')
     } finally {
       setSaving(false)
     }
@@ -210,15 +217,6 @@ export default function Payouts() {
         </div>
       </header>
 
-      {toast && (
-        <div className="pa-toast" role="status" style={{ marginBottom: 16 }}>
-          <span>✓ {toast}</span>
-          <button type="button" onClick={() => setToast(null)} style={{ background: 'transparent', border: 0, color: 'inherit' }}>
-            ✕
-          </button>
-        </div>
-      )}
-
       <ErrorStrip error={error} onRetry={load} />
 
       {/* ── 3 Thẻ chỉ số tổng quan ── */}
@@ -247,7 +245,7 @@ export default function Payouts() {
           onClose={() => setAdjusting(false)}
           onDone={(msg) => {
             setAdjusting(false)
-            setToast(msg)
+            toast.success(msg)
             load()
           }}
         />
@@ -424,6 +422,7 @@ export default function Payouts() {
           onApprove={approve}
           onRetry={retry}
           saving={saving}
+          actionError={actionError}
         />
       )}
     </>

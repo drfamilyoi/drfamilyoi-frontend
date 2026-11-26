@@ -697,7 +697,6 @@ export default function ReportDetailModal({
   const [submitting, setSubmitting] = useState(false)
   const [actionLoading, setActionLoading] = useState(false)
   const [errorMsg, setErrorMsg] = useState(null)
-  const [toastMsg, setToastMsg] = useState(null)
 
   // Form states
   const [newStatus, setNewStatus] = useState('OPEN')
@@ -811,7 +810,6 @@ export default function ReportDetailModal({
     if (!open || !report) {
       setDetail(null)
       setErrorMsg(null)
-      setToastMsg(null)
       setActiveInlineAction(null)
       setActiveTab('general')
       return
@@ -821,7 +819,6 @@ export default function ReportDetailModal({
     setNewStatus(report.status || 'OPEN')
     setAdminNotes(report.admin_notes || report.adminNotes || '')
     setErrorMsg(null)
-    setToastMsg(null)
     setActiveInlineAction(null)
     setActiveTab('general')
 
@@ -907,11 +904,9 @@ export default function ReportDetailModal({
     const reportId = data.id || data._id
     setActionLoading(true)
     setErrorMsg(null)
-    setToastMsg(null)
     try {
       const res = await claimAdminReport(reportId)
       const updated = res?.data || res?.report || res || {}
-      setToastMsg('Đã nhận xử lý ca khiếu nại.')
       setDetail((prev) => ({
         ...prev,
         ...updated,
@@ -937,11 +932,9 @@ export default function ReportDetailModal({
     const reportId = data.id || data._id
     setActionLoading(true)
     setErrorMsg(null)
-    setToastMsg(null)
     try {
       const res = await unassignAdminReport(reportId)
       const updated = res?.data || res?.report || res || {}
-      setToastMsg('Đã bỏ nhận ca khiếu nại.')
       setDetail((prev) => ({
         ...prev,
         ...updated,
@@ -969,7 +962,6 @@ export default function ReportDetailModal({
   // ── ACTION 3: Chuyển giao (Reassign) ──
   const handleToggleReassign = async () => {
     setErrorMsg(null)
-    setToastMsg(null)
     if (activeInlineAction === 'reassign') {
       setActiveInlineAction(null)
       return
@@ -999,11 +991,9 @@ export default function ReportDetailModal({
     const reportId = data.id || data._id
     setActionLoading(true)
     setErrorMsg(null)
-    setToastMsg(null)
     try {
       const res = await reassignAdminReport(reportId, targetAssignee)
       const updated = res?.data || res?.report || res || {}
-      setToastMsg('Đã chuyển giao ca khiếu nại thành công.')
       setActiveInlineAction(null)
       setDetail((prev) => ({ ...prev, ...updated, assigned_to: updated.assigned_to || targetAssignee }))
       if (onUpdated) onUpdated({ ...data, ...updated, assigned_to: updated.assigned_to || targetAssignee }, 'Đã chuyển giao ca khiếu nại.')
@@ -1023,7 +1013,6 @@ export default function ReportDetailModal({
   const handleToggleAssignReviewer = async (inlineKey = 'assign_reviewer') => {
     const targetKey = typeof inlineKey === 'string' ? inlineKey : 'assign_reviewer'
     setErrorMsg(null)
-    setToastMsg(null)
     if (activeInlineAction === targetKey) {
       setActiveInlineAction(null)
       return
@@ -1061,7 +1050,6 @@ export default function ReportDetailModal({
     const reportId = data.id || data._id
     setActionLoading(true)
     setErrorMsg(null)
-    setToastMsg(null)
     try {
       const res = await assignReportReviewer(reportId, targetReviewerId)
       const updated = res?.data || res?.report || res || {}
@@ -1094,7 +1082,6 @@ export default function ReportDetailModal({
         reviewer_id: updated?.reviewer_id ?? targetReviewerId,
       }
 
-      setToastMsg('Đã phân công dược sĩ kiểm duyệt chuyên môn thành công.')
       setActiveInlineAction(null)
       setDetail((prev) => ({ ...prev, ...nextPayload }))
       if (onUpdated) onUpdated({ ...data, ...nextPayload }, 'Đã phân công dược sĩ kiểm duyệt chuyên môn.')
@@ -1118,11 +1105,9 @@ export default function ReportDetailModal({
     const reportId = data.id || data._id
     setActionLoading(true)
     setErrorMsg(null)
-    setToastMsg(null)
     try {
       const res = await unassignReportReviewer(reportId)
       const updated = res?.data || res?.report || res || {}
-      setToastMsg('Đã gỡ phân công dược sĩ kiểm duyệt.')
       setActiveInlineAction(null)
       const clearFields = {
         clinical_assessment: updated.clinical_assessment ?? null,
@@ -1165,7 +1150,6 @@ export default function ReportDetailModal({
   // ── ACTION 4: Phân loại lại (Reclassify) ──
   const handleToggleReclassify = () => {
     setErrorMsg(null)
-    setToastMsg(null)
     if (activeInlineAction === 'reclassify') {
       setActiveInlineAction(null)
       return
@@ -1190,14 +1174,12 @@ export default function ReportDetailModal({
     const reportId = data.id || data._id
     setActionLoading(true)
     setErrorMsg(null)
-    setToastMsg(null)
     try {
       const res = await reclassifyAdminReport(reportId, {
         category: reclassifyCategory,
         reason: trimmedReclassifyReason,
       })
       const updated = res?.data || res?.report || res || {}
-      setToastMsg('Đã phân loại lại danh mục khiếu nại thành công.')
       setActiveInlineAction(null)
       setDetail((prev) => ({ ...prev, ...updated }))
       if (onUpdated) onUpdated({ ...data, ...updated }, 'Đã phân loại lại danh mục khiếu nại.')
@@ -1381,17 +1363,6 @@ export default function ReportDetailModal({
             <div className="error-strip" role="alert" style={{ margin: 0 }}>
               <AlertCircle style={{ width: 15, height: 15, flexShrink: 0 }} />
               <span>{errorMsg}</span>
-            </div>
-          )}
-
-          {toastMsg && (
-            <div
-              className="pa-toast"
-              role="status"
-              style={{ margin: 0, justifyContent: 'flex-start', gap: 8 }}
-            >
-              <CheckCircle2 style={{ width: 15, height: 15, flexShrink: 0 }} />
-              <span>{toastMsg}</span>
             </div>
           )}
 

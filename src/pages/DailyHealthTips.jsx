@@ -28,6 +28,7 @@ import {
 } from '../services/healthTipsService'
 import { sanitizeApiErrorMessage } from '../services/api'
 import './DailyHealthTips.css'
+import { useToast } from '../hooks/useToast'
 
 const emptyForm = {
   title: '',
@@ -61,6 +62,7 @@ function formatDate(value) {
 }
 
 export default function DailyHealthTips() {
+  const toast = useToast()
   const [tips, setTips] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -76,7 +78,7 @@ export default function DailyHealthTips() {
   const [saving, setSaving] = useState(false)
   const [busyId, setBusyId] = useState(null)
   const [deleting, setDeleting] = useState(null)
-  const [notice, setNotice] = useState('')
+  const [deleteError, setDeleteError] = useState('')
   const fileInputRef = useRef(null)
 
   const load = async () => {
@@ -206,7 +208,7 @@ export default function DailyHealthTips() {
           ? current.map((tip) => (tip.id === saved.id ? saved : tip))
           : [saved, ...current]
       )
-      setNotice(editing ? 'Đã cập nhật mẹo sức khỏe thành công.' : 'Đã tạo mẹo sức khỏe mới thành công.')
+      toast.success(editing ? 'Đã cập nhật mẹo sức khỏe thành công.' : 'Đã tạo mẹo sức khỏe mới thành công.')
       closeEditor()
     } catch (caught) {
       setModalError(friendlyError(caught))
@@ -218,33 +220,37 @@ export default function DailyHealthTips() {
   const toggleActive = async (tip, e) => {
     e?.stopPropagation?.()
     setBusyId(tip.id)
-    setError('')
     try {
       const saved = await setDailyTipActive(tip.id, !tip.is_active)
       setTips((current) => current.map((item) => (item.id === saved.id ? saved : item)))
-      setNotice(
+      toast.success(
         saved.is_active
           ? 'Đã bật hiển thị mẹo sức khỏe trong vòng phân phối hằng ngày.'
           : 'Đã tạm ẩn mẹo sức khỏe khỏi vòng hiển thị hằng ngày.'
       )
     } catch (caught) {
-      setError(friendlyError(caught))
+      toast.error(friendlyError(caught))
     } finally {
       setBusyId(null)
     }
   }
 
+  const openDelete = (tip) => {
+    setDeleteError('')
+    setDeleting(tip)
+  }
+
   const confirmDelete = async () => {
     if (!deleting) return
     setBusyId(deleting.id)
-    setError('')
+    setDeleteError('')
     try {
       await deleteDailyTip(deleting)
       setTips((current) => current.filter((tip) => tip.id !== deleting.id))
-      setNotice('Đã xóa vĩnh viễn mẹo sức khỏe.')
+      toast.success('Đã xóa vĩnh viễn mẹo sức khỏe.')
       setDeleting(null)
     } catch (caught) {
-      setError(friendlyError(caught))
+      setDeleteError(friendlyError(caught))
     } finally {
       setBusyId(null)
     }
@@ -313,31 +319,13 @@ export default function DailyHealthTips() {
         </div>
       </header>
 
-      {/* ── ERROR STRIP & TOAST THÔNG BÁO ── */}
+      {/* ── LỖI TẢI DANH SÁCH ── */}
       {error && (
         <div className="error-strip" role="alert" style={{ marginBottom: 14 }}>
           <AlertCircle style={{ width: 15, height: 15, flexShrink: 0 }} />
           <span>{error}</span>
-        </div>
-      )}
-
-      {notice && (
-        <div className="pa-toast" role="status" style={{ marginBottom: 14 }}>
-          <span>✓ {notice}</span>
-          <button
-            type="button"
-            onClick={() => setNotice('')}
-            style={{
-              background: 'transparent',
-              border: 0,
-              cursor: 'pointer',
-              color: 'inherit',
-              padding: '0 4px',
-              fontSize: 14,
-            }}
-            aria-label="Đóng thông báo"
-          >
-            ✕
+          <button type="button" className="btn secondary sm" onClick={load} style={{ marginLeft: 'auto' }}>
+            Thử lại
           </button>
         </div>
       )}
@@ -554,7 +542,7 @@ export default function DailyHealthTips() {
                             className="user-row-expand-btn ht-delete-btn"
                             onClick={(e) => {
                               e.stopPropagation()
-                              setDeleting(tip)
+                              openDelete(tip)
                             }}
                             title="Xóa mẹo sức khỏe"
                             aria-label={`Xóa ${tip.title}`}
@@ -628,7 +616,7 @@ export default function DailyHealthTips() {
                       <button
                         type="button"
                         className="user-row-expand-btn ht-delete-btn"
-                        onClick={() => setDeleting(tip)}
+                        onClick={() => openDelete(tip)}
                         title="Xóa"
                         aria-label={`Xóa ${tip.title}`}
                       >
@@ -1151,6 +1139,12 @@ export default function DailyHealthTips() {
               >
                 <strong>{deleting.title}</strong>
               </div>
+              {deleteError && (
+                <div className="error-strip" role="alert" style={{ margin: 0 }}>
+                  <AlertCircle className="icon-sm" aria-hidden="true" />
+                  <span>{deleteError}</span>
+                </div>
+              )}
             </div>
 
             <footer

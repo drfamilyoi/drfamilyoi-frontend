@@ -11,12 +11,14 @@ import PharmacistStats from '../components/pharmacist-mgmt/PharmacistStats'
 import PharmacistTable from '../components/pharmacist-mgmt/PharmacistTable'
 import PharmacistActionModal from '../components/pharmacist-mgmt/PharmacistActionModal'
 import PharmacistDetailModal from '../components/pharmacist-mgmt/PharmacistDetailModal'
+import { useToast } from '../hooks/useToast'
 
 /**
  * PharmacistManagement Page
  * Trang Quản lý dược sĩ: hiển thị danh sách dược sĩ, theo dõi trực tuyến và thực hiện đình chỉ / kích hoạt.
  */
 export default function PharmacistManagement() {
+  const toast = useToast()
   const location = useLocation()
 
   const [pharmacists, setPharmacists] = useState([])
@@ -31,7 +33,6 @@ export default function PharmacistManagement() {
   const [flagFilter, setFlagFilter] = useState('ALL')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
-  const [toast, setToast] = useState(null)
   const [togglingReviewerIds, setTogglingReviewerIds] = useState({})
 
   // Modal confirmation state (Tạm ngưng / Kích hoạt)
@@ -124,10 +125,6 @@ export default function PharmacistManagement() {
 
   const handleFlagDismissSuccess = () => {
     loadPharmacists(flagFilter, { silent: true })
-    setToast({
-      type: 'success',
-      message: 'Đã bỏ qua cờ cảnh báo của dược sĩ.',
-    })
   }
 
   const handleFlagFilterChange = (newStatus) => {
@@ -163,10 +160,10 @@ export default function PharmacistManagement() {
     try {
       if (type === 'suspend') {
         await suspendPharmacist(id, reason)
-        setToast(`Đã tạm ngưng tài khoản DS. ${fullName}.`)
+        toast.success(`Đã tạm ngưng tài khoản DS. ${fullName}.`)
       } else {
         await activatePharmacist(id)
-        setToast(`Đã kích hoạt lại tài khoản DS. ${fullName}.`)
+        toast.success(`Đã kích hoạt lại tài khoản DS. ${fullName}.`)
       }
 
       // Optimistic update state cục bộ
@@ -187,8 +184,12 @@ export default function PharmacistManagement() {
 
       setActionModal({ open: false, type: 'suspend', pharmacist: null, defaultReason: '', submitting: false })
       loadPharmacists()
-    } catch (err) {
-      alert(`Thao tác không thành công: ${err.message}`)
+    } catch {
+      toast.error(
+        type === 'suspend'
+          ? 'Không thể tạm ngưng tài khoản dược sĩ. Vui lòng thử lại.'
+          : 'Không thể kích hoạt lại tài khoản dược sĩ. Vui lòng thử lại.'
+      )
       setActionModal((m) => ({ ...m, submitting: false }))
     }
   }
@@ -203,10 +204,7 @@ export default function PharmacistManagement() {
     const isSuspended = Boolean(pharmacist.suspended)
 
     if (isSuspended && !currentVal) {
-      setToast({
-        type: 'error',
-        message: 'Không thể cấp quyền kiểm duyệt cho dược sĩ đang bị tạm ngưng',
-      })
+      toast.error('Không thể cấp quyền kiểm duyệt cho dược sĩ đang bị tạm ngưng.')
       return
     }
 
@@ -238,18 +236,13 @@ export default function PharmacistManagement() {
         }
       })
 
-      setToast({
-        type: 'success',
-        message: resolvedVal
+      toast.success(
+        resolvedVal
           ? 'Đã cấp quyền kiểm duyệt chuyên môn'
-          : 'Đã thu hồi quyền kiểm duyệt chuyên môn',
-      })
-    } catch (err) {
-      setToast({
-        type: 'error',
-        message:
-          err.message || 'Không thể cấp quyền kiểm duyệt cho dược sĩ đang bị tạm ngưng',
-      })
+          : 'Đã thu hồi quyền kiểm duyệt chuyên môn'
+      )
+    } catch {
+      toast.error('Không thể thay đổi quyền kiểm duyệt chuyên môn. Vui lòng thử lại.')
     } finally {
       setTogglingReviewerIds((prev) => {
         const next = { ...prev }
@@ -258,9 +251,6 @@ export default function PharmacistManagement() {
       })
     }
   }
-
-  const toastIsError = typeof toast === 'object' && toast?.type === 'error'
-  const toastMessage = typeof toast === 'object' ? toast?.message : toast
 
   return (
     <>
@@ -281,24 +271,6 @@ export default function PharmacistManagement() {
           </button>
         </div>
       </header>
-
-      {/* ── Thông báo Toast ── */}
-      {toast && (
-        <div
-          className={toastIsError ? 'error-strip' : 'pa-toast'}
-          role={toastIsError ? 'alert' : 'status'}
-          style={{ marginBottom: 16, justifyContent: 'space-between' }}
-        >
-          <span>{toastIsError ? `⚠ ${toastMessage}` : `✓ ${toastMessage}`}</span>
-          <button
-            type="button"
-            onClick={() => setToast(null)}
-            style={{ background: 'transparent', border: 0, cursor: 'pointer', color: 'inherit' }}
-          >
-            ✕
-          </button>
-        </div>
-      )}
 
       {/* ── Thông báo lỗi nếu có ── */}
       {error && (

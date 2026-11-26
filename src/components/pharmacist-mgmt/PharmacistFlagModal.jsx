@@ -1,12 +1,12 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  CheckCircle2,
   Clock,
   ExternalLink,
   Loader2,
 } from 'lucide-react'
 import { getPharmacistFlag, dismissPharmacistFlag } from '../../services/api'
+import { useToast } from '../../hooks/useToast'
 
 const DECISION_TYPE_MAP = {
   REFUND: 'Hoàn tiền khiếu nại',
@@ -61,6 +61,7 @@ export default function PharmacistFlagPanel({
   onDismissSuccess,
 }) {
   const navigate = useNavigate()
+  const toast = useToast()
   const [loading, setLoading] = useState(false)
   const [flagData, setFlagData] = useState(null)
   const [fetchError, setFetchError] = useState(null)
@@ -69,7 +70,6 @@ export default function PharmacistFlagPanel({
   const [reason, setReason] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState(null)
-  const [submitSuccess, setSubmitSuccess] = useState(false)
 
   const userId = pharmacist?.user_id || pharmacist?.id
 
@@ -80,7 +80,6 @@ export default function PharmacistFlagPanel({
       setFetchError(null)
       if (!keepSubmitState) {
         setSubmitError(null)
-        setSubmitSuccess(false)
       }
       try {
         const res = await getPharmacistFlag(userId)
@@ -101,7 +100,6 @@ export default function PharmacistFlagPanel({
     if (userId) {
       setReason('')
       setSubmitError(null)
-      setSubmitSuccess(false)
       loadFlag()
     }
   }, [userId, loadFlag])
@@ -123,11 +121,10 @@ export default function PharmacistFlagPanel({
 
     setSubmitting(true)
     setSubmitError(null)
-    setSubmitSuccess(false)
 
     try {
       const res = await dismissPharmacistFlag(userId, trimmedReason)
-      setSubmitSuccess(true)
+      toast.success('Đã bỏ qua cờ cảnh báo của dược sĩ.')
       setReason('')
       setFlagData((prev) =>
         prev
@@ -192,17 +189,6 @@ export default function PharmacistFlagPanel({
       {submitError && (
         <div className="error-strip" role="alert" style={{ margin: 0 }}>
           <span>⚠ {submitError}</span>
-        </div>
-      )}
-
-      {submitSuccess && (
-        <div
-          className="pa-toast"
-          role="status"
-          style={{ margin: 0, justifyContent: 'flex-start', gap: 8 }}
-        >
-          <CheckCircle2 style={{ width: 16, height: 16, flexShrink: 0 }} />
-          <span>Đã bỏ qua cờ cảnh báo thành công.</span>
         </div>
       )}
 
