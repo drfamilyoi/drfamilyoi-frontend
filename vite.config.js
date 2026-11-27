@@ -6,8 +6,8 @@ import react from '@vitejs/plugin-react'
 const sentryPlugins = process.env.SENTRY_AUTH_TOKEN
   ? [
       (await import('@sentry/vite-plugin')).sentryVitePlugin({
-        org: 'drfamilyoi-ch',
-        project: 'dfoi-web',
+        org: process.env.SENTRY_ORG || 'drfamilyoi',
+        project: process.env.SENTRY_PROJECT || 'drfamilyoi-frontend',
         authToken: process.env.SENTRY_AUTH_TOKEN,
         release: { name: process.env.RENDER_GIT_COMMIT },
         sourcemaps: { filesToDeleteAfterUpload: ['./dist/**/*.map'] },

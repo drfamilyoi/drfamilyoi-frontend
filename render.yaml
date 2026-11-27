@@ -21,7 +21,7 @@ services:
       - key: VITE_SENTRY_DSN
         sync: false
       - key: VITE_SENTRY_ENVIRONMENT
-        value: prod
+        value: production
       - key: SENTRY_AUTH_TOKEN
         sync: false
     routes:
