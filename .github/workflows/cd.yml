@@ -1,0 +1,96 @@
+name: CD
+
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Trigger Render deploy hook after build verification
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cd-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify-and-package:
+    name: Verify & Package
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build production bundle
+        env:
+          RENDER_GIT_COMMIT: ${{ github.sha }}
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+          VITE_APK_URL: ${{ vars.VITE_APK_URL }}
+          VITE_SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN }}
+          VITE_SENTRY_ENVIRONMENT: ${{ vars.VITE_SENTRY_ENVIRONMENT || 'production' }}
+        run: npm run build
+
+      - name: Strip sourcemaps & verify bundle
+        run: |
+          rm -f dist/assets/*.map
+          test -f dist/index.html
+          remaining_maps=$(find dist -name '*.map')
+          if [ -n "$remaining_maps" ]; then
+            echo "::error::Source map files remain in dist/: $remaining_maps"
+            exit 1
+          fi
+
+      - name: Upload production dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: drfamilyoi-frontend-dist-${{ github.sha }}
+          path: dist/
+          retention-days: 7
+
+  deploy-render:
+    name: Deploy to Render
+    needs: verify-and-package
+    if: github.event_name == 'push' || inputs.deploy == true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Render deploy hook
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
+            echo "::notice::RENDER_DEPLOY_HOOK_URL secret is not configured; Render auto-deploys from render.yaml on dev commits. Set RENDER_DEPLOY_HOOK_URL and switch autoDeployTrigger to off in Render for CI-gated deploys."
+            exit 0
+          fi
+
+          curl -fsS -X POST "$RENDER_DEPLOY_HOOK_URL" > /dev/null
+          echo "Render deploy hook triggered for commit \`${GITHUB_SHA}\`." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Post-deploy smoke check
+        continue-on-error: true
+        env:
+          FRONTEND_URL: ${{ vars.FRONTEND_URL }}
+        run: |
+          if [ -z "$FRONTEND_URL" ]; then
+            echo "::notice::FRONTEND_URL repository variable is not set; skipping smoke check."
+            exit 0
+          fi
+
+          curl -fsSI --max-time 20 "$FRONTEND_URL"
