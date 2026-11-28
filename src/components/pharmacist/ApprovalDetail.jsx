@@ -3,7 +3,6 @@ import { AlertCircle, Check, CheckCircle2, Copy, FileEdit, XCircle } from 'lucid
 import DocThumb from './DocThumb'
 import PrecheckPanel from './PrecheckPanel'
 import {
-  canApprove,
   countMissingDocs,
   fmtDate,
   fmtDateOnly,
@@ -17,6 +16,7 @@ import {
   getAppSpecialties,
   getAppWorkplace,
   getStatusMeta,
+  getVisiblePrecheckChecks,
   initials,
 } from './approvalUtils'
 
@@ -52,8 +52,6 @@ export default function ApprovalDetail({
   filter,
   onOpenDoc,
   onOpenReviewModal,
-  acknowledged,
-  onAcknowledge,
   rechecking,
   onRecheck,
 }) {
@@ -101,7 +99,7 @@ export default function ApprovalDetail({
 
   // Tóm tắt các vấn đề cần xem trước khi quyết định.
   const precheckDone = ['PASSED', 'NEEDS_REVIEW', 'FAILED'].includes(selected.precheck_status)
-  const failedChecks = (selected.precheck_detail?.checks || []).filter((c) => c.status !== 'PASSED')
+  const failedChecks = getVisiblePrecheckChecks(selected).filter((c) => c.status !== 'PASSED')
   const missingDocs = countMissingDocs(selected)
   const issueCount = failedChecks.length + missingDocs
   const issueParts = []
@@ -110,12 +108,12 @@ export default function ApprovalDetail({
 
   let summaryTone = 'neutral'
   let summaryText = 'Đang chờ kết quả kiểm tra tự động.'
-  if (precheckDone && issueCount > 0) {
+  if (issueCount > 0) {
     summaryTone = 'warn'
     summaryText = `${issueCount} vấn đề cần xem trước khi quyết định: ${issueParts.join(', ')}.`
   } else if (precheckDone) {
     summaryTone = 'ok'
-    summaryText = 'Hồ sơ đạt tất cả kiểm tra tự động và đủ tệp bắt buộc.'
+    summaryText = 'Hồ sơ đủ tệp bắt buộc và đạt các tiêu chí đã kiểm tra.'
   }
 
   const reviewedAt = selected.reviewed_at || selected.approved_at || selected.updated_at || selected.created_at
@@ -150,7 +148,7 @@ export default function ApprovalDetail({
             <button
               type="button"
               className="btn secondary pa-btn-danger"
-              onClick={() => onOpenReviewModal({ action: 'reject', approve: false, notes: '' })}
+              onClick={() => onOpenReviewModal({ action: 'reject', notes: '' })}
             >
               <XCircle className="icon-sm" aria-hidden="true" /> Từ chối
             </button>
@@ -164,24 +162,7 @@ export default function ApprovalDetail({
             <button
               type="button"
               className="btn"
-              disabled={rechecking || !canApprove(selected, acknowledged)}
-              title={
-                rechecking
-                  ? 'Đang kiểm tra lại…'
-                  : canApprove(selected, acknowledged)
-                  ? undefined
-                  : selected.precheck_status === 'NEEDS_REVIEW'
-                  ? 'Tích ô đã tự đối chiếu ở phần Kiểm tra tự động trước khi duyệt'
-                  : 'Chỉ duyệt được khi hồ sơ đạt kiểm tra tự động'
-              }
-              onClick={() =>
-                onOpenReviewModal({
-                  action: 'approve',
-                  approve: true,
-                  acknowledged,
-                  notes: 'Hồ sơ hợp lệ, đã xác thực CCHN.',
-                })
-              }
+              onClick={() => onOpenReviewModal({ action: 'approve' })}
             >
               <CheckCircle2 className="icon-sm" aria-hidden="true" /> Phê duyệt
             </button>
@@ -230,8 +211,6 @@ export default function ApprovalDetail({
         app={selected}
         rechecking={rechecking}
         onRecheck={onRecheck}
-        acknowledged={acknowledged}
-        onAcknowledge={onAcknowledge}
       />
 
       <section className="pa-section" aria-label="Nhà thuốc">

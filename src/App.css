@@ -1726,7 +1726,20 @@ svg {
 .sidebar nav {
     flex: 1;
     overflow: auto;
-    padding: 4px 12px
+    padding: 4px 12px;
+    scrollbar-width: thin;
+    scrollbar-color: #739373 var(--forest);
+}
+
+.sidebar nav::-webkit-scrollbar {
+    width: 8px;
+    background: var(--forest);
+}
+
+.sidebar nav::-webkit-scrollbar-thumb {
+    border: 2px solid var(--forest);
+    border-radius: 6px;
+    background: #739373;
 }
 
 .nav-group {
@@ -4734,20 +4747,6 @@ textarea:focus-visible {
     margin: 8px 0 0;
     font-size: 12px;
     color: var(--muted)
-}
-
-.pa-ack {
-    display: flex;
-    gap: 8px;
-    align-items: flex-start;
-    margin-top: 10px;
-    font-size: 13px;
-    color: #39413a;
-    line-height: 1.45
-}
-
-.pa-ack input {
-    margin-top: 3px
 }
 
 /* Checklist */

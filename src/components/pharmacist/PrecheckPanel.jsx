@@ -1,19 +1,20 @@
 import { useState } from 'react'
 import { AlertCircle, CheckCircle2, ChevronDown, RefreshCw, XCircle } from 'lucide-react'
-import { fmtDate, getPrecheckMeta } from './approvalUtils'
+import { fmtDate, getDisplayPrecheckStatus, getPrecheckMeta, getVisiblePrecheckChecks } from './approvalUtils'
 
 const ICON = { PASSED: CheckCircle2, NEEDS_REVIEW: AlertCircle, FAILED: XCircle }
 const ORDER = { FAILED: 0, NEEDS_REVIEW: 1, PASSED: 2 }
 
 // DFOI-336: kết quả kiểm tra tự động — checklist gọn, lỗi xếp trước, chi tiết đối chiếu mở rộng khi cần.
-export default function PrecheckPanel({ app, rechecking, onRecheck, acknowledged, onAcknowledge }) {
+export default function PrecheckPanel({ app, rechecking, onRecheck }) {
   const [openKeys, setOpenKeys] = useState({})
 
   const skipped = app.status !== 'PENDING' && !['PASSED', 'NEEDS_REVIEW', 'FAILED'].includes(app.precheck_status)
-  const meta = skipped ? { ...getPrecheckMeta(app.precheck_status), label: 'Chưa kiểm tra' } : getPrecheckMeta(app.precheck_status)
-  const checks = [...(app.precheck_detail?.checks || [])].sort(
+  const checks = getVisiblePrecheckChecks(app).sort(
     (a, b) => (ORDER[a.status] ?? 3) - (ORDER[b.status] ?? 3)
   )
+  const status = getDisplayPrecheckStatus(app, checks)
+  const meta = skipped ? { ...getPrecheckMeta(status), label: 'Chưa kiểm tra' } : getPrecheckMeta(status)
   const done = ['PASSED', 'NEEDS_REVIEW', 'FAILED'].includes(app.precheck_status)
 
   const toggle = (key) => setOpenKeys((prev) => ({ ...prev, [key]: !prev[key] }))
@@ -78,12 +79,6 @@ export default function PrecheckPanel({ app, rechecking, onRecheck, acknowledged
 
       {app.precheck_at && <p className="pa-foot-note">Kiểm lúc {fmtDate(app.precheck_at)}</p>}
 
-      {app.status === 'PENDING' && app.precheck_status === 'NEEDS_REVIEW' && (
-        <label className="pa-ack">
-          <input type="checkbox" checked={acknowledged} onChange={(e) => onAcknowledge(e.target.checked)} />
-          Tôi đã tự đối chiếu các mục “Cần xem tay” (vd tra số CCHN trên trang Cục Quản lý Dược).
-        </label>
-      )}
     </section>
   )
 }

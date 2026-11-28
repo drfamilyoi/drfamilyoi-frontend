@@ -7,6 +7,7 @@ import {
   initials,
   countMissingDocs,
   getPrecheckMeta,
+  getDisplayPrecheckStatus,
 } from './approvalUtils'
 
 const STATUS_PRIORITY = { PENDING: 0, CHANGES_REQUESTED: 1, APPROVED: 2, REJECTED: 3 }
@@ -41,7 +42,7 @@ export default function ApprovalQueue({
         </div>
         <label className="pa-queue-filter">
           <input type="checkbox" checked={readyOnly} onChange={(e) => onReadyOnlyChange(e.target.checked)} />
-          Chỉ hồ sơ sẵn sàng duyệt
+          Chỉ hồ sơ đã đạt kiểm tra
         </label>
       </div>
 
@@ -65,7 +66,7 @@ export default function ApprovalQueue({
             const shortDate = fmtShortDate(app.created_at || app.submittedAt)
             const isActive = selectedId === app.id
             const missing = app.status === 'PENDING' ? countMissingDocs(app) : 0
-            const precheck = app.status === 'PENDING' ? getPrecheckMeta(app.precheck_status) : null
+            const precheck = app.status === 'PENDING' ? getPrecheckMeta(getDisplayPrecheckStatus(app)) : null
 
             return (
               <button

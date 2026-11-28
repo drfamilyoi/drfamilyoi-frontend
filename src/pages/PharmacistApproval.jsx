@@ -22,7 +22,7 @@ import {
   getAppLicenceNumber,
   getAppName,
   getAppWorkplace,
-  canApprove,
+  getDisplayPrecheckStatus,
 } from '../components/pharmacist/approvalUtils'
 
 export default function PharmacistApproval() {
@@ -36,7 +36,6 @@ export default function PharmacistApproval() {
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState(() => location.state?.openItem || null)
   const [previewDoc, setPreviewDoc] = useState(null)
-  const [ackMark, setAckMark] = useState(null) // { id, at }
   const [rechecking, setRechecking] = useState(null) // id đang kiểm
   const [readyOnly, setReadyOnly] = useState(false)
   const [loadingDoc, setLoadingDoc] = useState(false)
@@ -67,14 +66,7 @@ export default function PharmacistApproval() {
     }
   }, [location.state])
 
-  // Review confirmation modal state
-  const [reviewModal, setReviewModal] = useState({
-    open: false,
-    action: 'approve', // 'approve' | 'reject' | 'changes_requested'
-    approve: true,
-    notes: '',
-    submitting: false,
-  })
+  const [reviewModal, setReviewModal] = useState(null)
 
   // Document preview handler
   const handleOpenDoc = async (doc) => {
@@ -166,7 +158,7 @@ export default function PharmacistApproval() {
   // Filtered list based on active tab and search query
   const visible = allApps.filter((a) => {
     // The open application stays listed, so a recheck that turns it FAILED does not yank it away.
-    if (readyOnly && a.id !== selected?.id && !(a.status === 'PENDING' && (canApprove(a, false) || a.precheck_status === 'NEEDS_REVIEW'))) return false
+    if (readyOnly && a.id !== selected?.id && !(a.status === 'PENDING' && getDisplayPrecheckStatus(a) === 'PASSED')) return false
     if (filter !== 'ALL' && a.status !== filter) return false
     if (!search) return true
     const q = search.toLowerCase().trim()
@@ -185,9 +177,6 @@ export default function PharmacistApproval() {
       setSelected(visible[0] || null)
     }
   }, [filter, visible.length])
-
-  const acknowledged = !!selected && ackMark?.id === selected.id && ackMark?.at === selected.precheck_at
-  const onAcknowledge = (v) => setAckMark(v ? { id: selected.id, at: selected.precheck_at } : null)
 
   const handleRecheck = async () => {
     if (!selected) return
@@ -215,67 +204,66 @@ export default function PharmacistApproval() {
   // Handle Review action submit
   const handleReviewSubmit = async (e) => {
     e.preventDefault()
-    if (!selected) return
+    if (!reviewModal || reviewModal.submitting) return
 
-    setReviewModal((m) => ({ ...m, submitting: true }))
+    const { application, action, notes } = reviewModal
+    setReviewModal((m) => ({ ...m, submitting: true, error: null }))
     try {
-      const isChangesRequested = reviewModal.action === 'changes_requested'
+      const isChangesRequested = action === 'changes_requested'
       let newStatus = 'APPROVED'
 
       if (isChangesRequested) {
-        await requestChangesPharmacistApplication(selected.id, {
-          notes: reviewModal.notes,
-        })
+        await requestChangesPharmacistApplication(application.id, { notes })
         newStatus = 'CHANGES_REQUESTED'
-        toast.success(`Đã gửi yêu cầu bổ sung hồ sơ Dược sĩ ${getAppName(selected)}.`)
+        toast.success(`Đã gửi yêu cầu bổ sung hồ sơ Dược sĩ ${getAppName(application)}.`)
       } else {
-        const isApprove = reviewModal.action === 'approve' || reviewModal.approve
-        await reviewPharmacistApplication(selected.id, {
+        const isApprove = action === 'approve'
+        await reviewPharmacistApplication(application.id, {
           approve: isApprove,
-          notes: reviewModal.notes,
-          acknowledged: reviewModal.acknowledged,
+          notes,
+          acknowledged: isApprove,
         })
         newStatus = isApprove ? 'APPROVED' : 'REJECTED'
         toast.success(
           isApprove
-            ? `Đã phê duyệt hồ sơ Dược sĩ ${getAppName(selected)}.`
-            : `Đã từ chối hồ sơ Dược sĩ ${getAppName(selected)}.`
+            ? `Đã phê duyệt hồ sơ Dược sĩ ${getAppName(application)}.`
+            : `Đã từ chối hồ sơ Dược sĩ ${getAppName(application)}.`
         )
       }
 
       setAllApps((prev) =>
         prev.map((item) =>
-          item.id === selected.id
+          item.id === application.id
             ? {
                 ...item,
                 status: newStatus,
-                rejection_reason: reviewModal.notes,
+                rejection_reason: notes,
                 reviewed_at: new Date().toISOString(),
               }
             : item
         )
       )
       setSelected((prev) =>
-        prev
+        prev?.id === application.id
           ? {
               ...prev,
               status: newStatus,
-              rejection_reason: reviewModal.notes,
+              rejection_reason: notes,
               reviewed_at: new Date().toISOString(),
             }
-          : null
+          : prev
       )
-      setReviewModal({ open: false, action: 'approve', approve: true, notes: '', submitting: false })
+      setReviewModal(null)
       fetchApps()
     } catch (err) {
       const msg = err.response?.data?.error || err.message || ''
-      if (msg.includes('precheck not passed')) {
-        toast.error('Hồ sơ chưa qua kiểm tra. Vui lòng xem kết quả kiểm tra mới nhất.')
-        fetchApps()
-      } else {
-        toast.error('Không thể cập nhật kết quả xét duyệt hồ sơ. Vui lòng thử lại.')
-      }
-      setReviewModal((m) => ({ ...m, submitting: false }))
+      setReviewModal((m) => ({
+        ...m,
+        submitting: false,
+        error: msg.includes('precheck not passed')
+          ? 'Máy chủ chưa hỗ trợ duyệt khi kiểm tra tự động chưa đạt.'
+          : 'Không thể cập nhật kết quả xét duyệt hồ sơ. Vui lòng thử lại.',
+      }))
     }
   }
 
@@ -311,12 +299,10 @@ export default function PharmacistApproval() {
           selected={selected}
           filter={filter}
           onOpenDoc={handleOpenDoc}
-          acknowledged={acknowledged}
-          onAcknowledge={onAcknowledge}
           rechecking={rechecking === selected?.id}
           onRecheck={handleRecheck}
-          onOpenReviewModal={({ action = 'approve', approve = true, notes = '', acknowledged: ack = false }) =>
-            setReviewModal({ open: true, action, approve, notes, acknowledged: ack, submitting: false })
+          onOpenReviewModal={({ action, notes = '' }) =>
+            setReviewModal({ application: selected, action, notes, submitting: false })
           }
         />
       </div>
@@ -329,10 +315,10 @@ export default function PharmacistApproval() {
 
       <ReviewModal
         modalState={reviewModal}
-        applicantName={selected ? getAppName(selected) : ''}
+        applicantName={reviewModal ? getAppName(reviewModal.application) : ''}
         onChangeNotes={(notes) => setReviewModal((m) => ({ ...m, notes }))}
         onSubmit={handleReviewSubmit}
-        onClose={() => setReviewModal((m) => ({ ...m, open: false }))}
+        onClose={() => setReviewModal(null)}
       />
 
       <PharmacistDetailModal
