@@ -304,6 +304,26 @@ export const unlockUser = unbanUser
 // ──────────────────────────────────────────
 const clean = (params) => Object.fromEntries(Object.entries(params).filter(([, v]) => v !== '' && v != null))
 
+export const getAdminPharmacies = (params = {}) => api.get('/admin/pharmacies', { params: clean(params) })
+
+export const getAdminPharmacySummary = () => api.get('/admin/pharmacies/summary')
+
+export const getAdminPharmacy = (id) => api.get(`/admin/pharmacies/${id}`)
+
+export const updateAdminPharmacy = (id, form) =>
+  api.put(`/admin/pharmacies/${id}`, form, { headers: { 'Content-Type': 'multipart/form-data' } })
+
+export const deactivateAdminPharmacy = (id) => api.patch(`/admin/pharmacies/${id}/deactivate`)
+
+export const moveAdminPharmacist = (id, pharmacyId) => api.put(`/admin/pharmacists/${id}/pharmacy`, { pharmacyId })
+
+export const getAdminOrders = (params = {}) => api.get('/admin/orders', { params: clean(params) })
+
+export const getAdminOrderSummary = ({ pharmacyId, from, to }) =>
+  api.get('/admin/orders/summary', { params: clean({ pharmacyId, from, to }) })
+
+export const getAdminOrder = (id) => api.get(`/admin/orders/${id}`)
+
 export const getPayments = (params = {}) => api.get('/admin/payments', { params: clean(params) })
 
 export const getPayment = (id) => api.get(`/admin/payments/${id}`)

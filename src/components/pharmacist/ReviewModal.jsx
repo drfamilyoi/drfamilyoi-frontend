@@ -1,3 +1,4 @@
+import { useEffect, useId, useRef } from 'react'
 import { X } from 'lucide-react'
 
 export default function ReviewModal({
@@ -7,19 +8,29 @@ export default function ReviewModal({
   onSubmit,
   onClose,
 }) {
-  if (!modalState.open) return null
+  const titleId = useId()
+  const cancelButton = useRef(null)
+  const open = Boolean(modalState)
+  useEffect(() => {
+    if (!open) return
+    const opener = document.activeElement
+    cancelButton.current?.focus()
+    return () => {
+      if (opener?.isConnected) opener.focus()
+    }
+  }, [open])
+  if (!open) return null
 
   const isChangesRequested = modalState.action === 'changes_requested'
-  const isApprove = modalState.action === 'approve' || (!isChangesRequested && modalState.approve)
-  const isReject = modalState.action === 'reject' || (!isChangesRequested && !modalState.approve)
+  const isApprove = modalState.action === 'approve'
+  const isReject = modalState.action === 'reject'
 
   let kickerText = 'XÁC NHẬN PHÊ DUYỆT'
   let kickerColor = '#39713b'
   let titleText = 'Phê duyệt hồ sơ Dược sĩ?'
   let buttonText = 'Xác nhận duyệt'
   let buttonBg = '#39713b'
-  let placeholderText = 'Ví dụ: Đã đối chiếu CCHN hợp lệ trên hệ thống Sở Y tế.'
-  let isRequired = false
+  let placeholderText = ''
 
   if (isChangesRequested) {
     kickerText = 'YÊU CẦU BỔ SUNG HỒ SƠ'
@@ -28,7 +39,6 @@ export default function ReviewModal({
     buttonText = 'Gửi yêu cầu bổ sung'
     buttonBg = '#b45309'
     placeholderText = 'Đề nghị giá …₫ vì …'
-    isRequired = true
   } else if (isReject) {
     kickerText = 'XÁC NHẬN TỪ CHỐI'
     kickerColor = 'var(--red)'
@@ -36,7 +46,6 @@ export default function ReviewModal({
     buttonText = 'Xác nhận từ chối'
     buttonBg = 'var(--red)'
     placeholderText = 'Ví dụ: CCHN không hợp lệ hoặc thông tin không trùng khớp.'
-    isRequired = true
   }
 
   return (
@@ -57,6 +66,15 @@ export default function ReviewModal({
     >
       <form
         onSubmit={onSubmit}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && !modalState.submitting) {
+            e.preventDefault()
+            onClose()
+          }
+        }}
         className="panel"
         onClick={(e) => e.stopPropagation()}
         style={{
@@ -96,20 +114,18 @@ export default function ReviewModal({
         <div className="kicker" style={{ color: kickerColor }}>
           {kickerText}
         </div>
-        <h2 style={{ fontSize: 18, margin: '6px 0 8px', color: 'var(--forest)' }}>
+        <h2 id={titleId} style={{ fontSize: 18, margin: '6px 0 8px', color: 'var(--forest)' }}>
           {titleText}
         </h2>
         <p style={{ fontSize: 13, color: 'var(--muted)', margin: '0 0 16px' }}>
           Dược sĩ: <span style={{ color: 'var(--ink)', fontWeight: 500 }}>{applicantName}</span>
         </p>
 
-        <label style={{ display: 'block', marginBottom: 16 }}>
+        {!isApprove && <label style={{ display: 'block', marginBottom: 16 }}>
           <span style={{ display: 'block', fontSize: 12.5, fontWeight: 500, marginBottom: 6 }}>
             {isChangesRequested
               ? 'Nội dung yêu cầu bổ sung (bắt buộc):'
-              : isReject
-              ? 'Lý do từ chối hồ sơ (bắt buộc):'
-              : 'Ghi chú thẩm định (tùy chọn):'}
+              : 'Lý do từ chối hồ sơ (bắt buộc):'}
           </span>
           <textarea
             rows={3}
@@ -124,14 +140,17 @@ export default function ReviewModal({
             placeholder={placeholderText}
             value={modalState.notes}
             onChange={(e) => onChangeNotes(e.target.value)}
-            required={isRequired}
+            required
           />
-        </label>
+        </label>}
+
+        {modalState.error && <p className="field-error-msg" role="alert">{modalState.error}</p>}
 
         <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
           <button
             type="button"
             className="btn secondary"
+            ref={cancelButton}
             disabled={modalState.submitting}
             onClick={onClose}
           >

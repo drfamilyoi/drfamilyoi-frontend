@@ -17,6 +17,8 @@ import {
   Lightbulb,
   MessageSquareWarning,
   Percent,
+  PillBottle,
+  ShoppingBag,
   ShieldCheck,
   Stethoscope,
   UsersRound,
@@ -44,6 +46,8 @@ import ReportManagement from './pages/ReportManagement'
 import DrugManagement from './pages/DrugManagement'
 import BroadcastNotification from './pages/BroadcastNotification'
 import InviteLanding from './pages/InviteLanding'
+import PharmacyManagement from './pages/PharmacyManagement'
+import OrderManagement from './pages/OrderManagement'
 
 // ── Cấu hình danh mục điều hướng ────────────────────────────────
 const navGroups = [
@@ -61,14 +65,14 @@ const navGroups = [
     ['/pricing', 'Phí & hoa hồng', Percent],
   ]],
   ['AI & DỮ LIỆU', [
-    ['/ai/rag', 'Kho tri thức AI', Database],
-    ['/ai/config', 'Cấu hình AI', Bot],
     ['/drugs', 'Dược thư', BookOpen],
   ]],
   ['NỘI DUNG', [
     ['/health-tips', 'Mẹo sức khỏe', Lightbulb],
   ]],
   ['VẬN HÀNH', [
+    ['/pharmacies', 'Nhà thuốc', PillBottle],
+    ['/orders', 'Đơn thuốc', ShoppingBag],
     ['/tickets', 'Khiếu nại', MessageSquareWarning],
     ['/broadcast', 'Thông báo', BellRing],
   ]],
@@ -121,6 +125,8 @@ function Shell({ user, onLogout }) {
               path="/pharmacists/suspension"
               element={<PharmacistManagement />}
             />
+            <Route path="/pharmacies" element={<PharmacyManagement />} />
+            <Route path="/orders" element={<OrderManagement />} />
             <Route path="/payments" element={<Payments />} />
             <Route path="/payouts" element={<Payouts />} />
             <Route path="/pricing" element={<ConsultationPricing />} />

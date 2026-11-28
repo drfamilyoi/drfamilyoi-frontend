@@ -142,7 +142,15 @@ export function getPrecheckMeta(status) {
   }
 }
 
-// Cùng luật với cổng duyệt của migration 118.
-export function canApprove(app, acknowledged) {
-  return app?.precheck_status === 'PASSED' || (app?.precheck_status === 'NEEDS_REVIEW' && Boolean(acknowledged))
+export function getVisiblePrecheckChecks(app) {
+  const checks = app?.precheck_detail?.checks
+  return Array.isArray(checks) ? checks.filter((check) => check.key !== 'size' && check.key !== 'ocr') : []
+}
+
+export function getDisplayPrecheckStatus(app, checks = getVisiblePrecheckChecks(app)) {
+  const status = app?.precheck_status
+  if (!['PASSED', 'NEEDS_REVIEW', 'FAILED'].includes(status) || !checks.length) return status
+  if (checks.some((check) => check.status === 'FAILED')) return 'FAILED'
+  if (checks.some((check) => check.status === 'NEEDS_REVIEW')) return 'NEEDS_REVIEW'
+  return 'PASSED'
 }

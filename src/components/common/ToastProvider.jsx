@@ -9,6 +9,7 @@ const DURATION = { success: 4000, info: 4000, error: 7000 }
 
 export default function ToastProvider({ children }) {
   const [toasts, setToasts] = useState([])
+  const [toastTarget, setToastTarget] = useState(null)
   const nextId = useRef(0)
 
   const dismiss = useCallback((id) => {
@@ -35,6 +36,10 @@ export default function ToastProvider({ children }) {
       success: (message) => show('success', message),
       error: (message) => show('error', message),
       info: (message) => show('info', message),
+      mountTarget: (target) => {
+        setToastTarget(target)
+        return () => setToastTarget((current) => current === target ? null : current)
+      },
     }),
     [show]
   )
@@ -57,7 +62,7 @@ export default function ToastProvider({ children }) {
             )
           })}
         </div>,
-        document.body
+        toastTarget || document.body
       )}
     </ToastContext.Provider>
   )
