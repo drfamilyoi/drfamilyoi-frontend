@@ -1,17 +1,9 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useCallback, useId, useRef } from 'react'
+import { Link } from 'react-router-dom'
+import { ErrorStrip, StatusDot } from '../finance/financeUi'
+import { PharmacyDialog } from '../pharmacy/PharmacyUi'
 import {
-  AlertCircle,
-  AlertTriangle,
-  CheckCircle2,
-  Clock,
-  CreditCard,
-  FileText,
-  Info,
-  Loader2,
-  Lock,
-  MessageSquare,
-  Stethoscope,
-  X,
+  CheckCircle2, CreditCard, FileText, History, MessageSquare,
 } from 'lucide-react'
 import {
   getAdminReportDetail,
@@ -26,7 +18,6 @@ import {
   unassignReportReviewer,
 } from '../../services/api'
 import {
-  TOPICS,
   STATUSES,
   PriorityBadge,
   formatDateTime,
@@ -35,8 +26,6 @@ import {
 } from './ReportTable'
 import {
   QUEUES,
-  EVENT_TYPES,
-  QueueBadge,
   getCategoriesByRole,
   getCategoryLabel,
   CATEGORY_LABELS,
@@ -48,17 +37,29 @@ import {
   resolveClinicalReviewerName,
   extractClinicalAssessment,
 } from './reportConstants'
+import './ReportDetailModal.css'
 
 function formatVnd(amount) {
   if (amount == null || isNaN(Number(amount))) return '—'
   return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(Number(amount))
 }
 
-function Row({ label, children, isMono = false }) {
+const REPORT_TABS = [
+  { id: 'general', label: 'Hồ sơ và xử lý', icon: FileText },
+  { id: 'evidence', label: 'Bằng chứng', icon: MessageSquare },
+  { id: 'payments', label: 'Thanh toán', icon: CreditCard },
+  { id: 'history', label: 'Lịch sử', icon: History },
+]
+
+function DetailField({ label, children }) {
+  return <div className="report-detail-field"><dt>{label}</dt><dd>{children}</dd></div>
+}
+
+function InlineFormActions({ onCancel, disabled, busy, label }) {
   return (
-    <div className="ud-row">
-      <dt>{label}</dt>
-      <dd className={isMono ? 'mono' : ''}>{children || '—'}</dd>
+    <div className="report-detail-actions">
+      <button type="button" className="btn secondary" disabled={busy} onClick={onCancel}>Hủy</button>
+      <button type="submit" className="btn" disabled={disabled || busy}>{busy ? 'Đang lưu…' : label}</button>
     </div>
   )
 }
@@ -102,7 +103,7 @@ function resolveReviewerLogLabel(idOrObj, userMap = {}) {
   return resolveAdminName(strId, userMap)
 }
 
-export function getEventLogMessage(ev, adminMap = {}) {
+function getEventLogMessage(ev, adminMap = {}) {
   if (ev?.message && typeof ev.message === 'string' && ev.message.trim()) {
     return ev.message.trim()
   }
@@ -178,512 +179,34 @@ export function getEventLogMessage(ev, adminMap = {}) {
 const QUICK_TEMPLATES = [
   'Đã tiếp nhận và đang xác minh',
   'Đã nhắc nhở dược sĩ phụ trách',
-  'Đã hoàn tiền gói dịch vụ',
   'Khiếu nại không hợp lệ',
 ]
 
 const CLINICAL_FINDINGS = {
-  APPROPRIATE: {
-    label: 'Tư vấn phù hợp chuyên môn',
-    bg: '#ecfdf5',
-    border: '#a7f3d0',
-    color: '#065f46',
-    icon: CheckCircle2,
-  },
-  MINOR_ISSUE: {
-    label: 'Có sơ suất nhỏ',
-    bg: '#eff6ff',
-    border: '#bfdbfe',
-    color: '#1e40af',
-    icon: Info,
-  },
-  INAPPROPRIATE: {
-    label: 'Tư vấn chưa phù hợp',
-    bg: '#fff7ed',
-    border: '#fed7aa',
-    color: '#c2410c',
-    icon: AlertCircle,
-  },
-  UNSAFE: {
-    label: 'Nguy hiểm / Mất an toàn y khoa (UNSAFE)',
-    bg: '#fef2f2',
-    border: '#fca5a5',
-    color: '#991b1b',
-    icon: AlertTriangle,
-    isDanger: true,
-  },
-  INSUFFICIENT_EVIDENCE: {
-    label: 'Chưa đủ bằng chứng kết luận',
-    bg: '#f1f5f9',
-    border: '#cbd5e1',
-    color: '#475569',
-    icon: Info,
-  },
+  APPROPRIATE: 'Tư vấn phù hợp chuyên môn',
+  MINOR_ISSUE: 'Có sơ suất nhỏ',
+  INAPPROPRIATE: 'Tư vấn chưa phù hợp',
+  UNSAFE: 'Không an toàn',
+  INSUFFICIENT_EVIDENCE: 'Chưa đủ bằng chứng kết luận',
 }
 
-function getReviewerDisplayInfo(reviewer) {
-  const name =
-    reviewer?.users?.full_name ||
-    reviewer?.users?.fullName ||
-    reviewer?.full_name ||
-    reviewer?.fullName ||
-    reviewer?.name ||
-    'Dược sĩ'
-  const prefixName = name.startsWith('DS.') ? name : `DS. ${name}`
-  const specs = Array.isArray(reviewer?.specialties) && reviewer.specialties.length > 0
-    ? reviewer.specialties.join(', ')
-    : ''
-  const contact =
-    reviewer?.users?.email ||
-    reviewer?.email ||
-    reviewer?.users?.phone ||
-    reviewer?.users?.phone_number ||
-    reviewer?.phone ||
-    reviewer?.phone_number ||
-    ''
-  const workplace = reviewer?.workplace || ''
-  return { prefixName, specs, contact, workplace }
+function reviewerOptionId(reviewer) {
+  return String(reviewer.user_id || reviewer.id || reviewer.users?.id || reviewer._id || '')
 }
 
 function formatReviewerOptionLabel(reviewer) {
-  const { prefixName, contact, workplace } = getReviewerDisplayInfo(reviewer)
-  const shortSpecs = Array.isArray(reviewer?.specialties) && reviewer.specialties.length > 0
-    ? reviewer.specialties.slice(0, 2).join(', ')
-    : ''
-  const extra = [contact || workplace, shortSpecs].filter(Boolean).join(' · ')
-  return extra ? `${prefixName} (${extra})` : prefixName
+  const name = reviewer.users?.full_name || reviewer.full_name || reviewer.name || 'Dược sĩ'
+  const extra = reviewer.workplace || reviewer.users?.email || reviewer.email
+  return extra ? `${name} · ${extra}` : name
 }
 
-function ReviewerAssignForm({
-  reviewers = [],
-  loadingReviewers = false,
-  selectedReviewerId = '',
-  onChangeReviewerId,
-  onConfirmAssign,
-  onCancel,
-  conflictIds = new Set(),
-  actionLoading = false,
-  marginTop = 12,
-  marginBottom = 0,
-}) {
-  const getReviewerId = (rev) => String(rev?.user_id || rev?.id || rev?.users?.id || rev?._id || '')
-  const isReviewerConflict = (rev) =>
-    [rev?.user_id, rev?.id, rev?.users?.id, rev?._id].some(
-      (candidate) => candidate && conflictIds.has(String(candidate))
-    )
-  const selectedReviewer = reviewers.find((rev) => getReviewerId(rev) === String(selectedReviewerId))
-  const selectedInfo = selectedReviewer ? getReviewerDisplayInfo(selectedReviewer) : null
-
-  return (
-    <form
-      onSubmit={onConfirmAssign}
-      style={{
-        marginTop,
-        marginBottom,
-        padding: '14px 16px',
-        background: '#fafbf9',
-        border: '1px solid var(--line)',
-        borderLeft: '3px solid var(--forest)',
-        borderRadius: 6,
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 10,
-      }}
-    >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-        <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink)' }}>
-          Chọn Dược sĩ kiểm duyệt viên
-        </label>
-        {loadingReviewers ? (
-          <div style={{ fontSize: 12.5, color: 'var(--muted)', padding: '6px 0' }}>
-            Đang tải danh sách dược sĩ kiểm duyệt viên…
-          </div>
-        ) : reviewers.length === 0 ? (
-          <div style={{ fontSize: 12.5, color: 'var(--muted)', padding: '6px 0' }}>
-            Hiện chưa có dược sĩ nào đang hoạt động và có quyền Kiểm duyệt viên chuyên môn.
-          </div>
-        ) : (
-          <select
-            value={selectedReviewerId}
-            onChange={(e) => onChangeReviewerId?.(e.target.value)}
-            required
-            disabled={actionLoading}
-            style={{
-              width: '100%',
-              padding: '7px 10px',
-              fontSize: 13,
-              borderRadius: 6,
-              border: '1px solid var(--line)',
-              background: '#fff',
-            }}
-          >
-            <option value="">-- Chọn Dược sĩ kiểm duyệt viên --</option>
-            {reviewers.map((rev) => {
-              const id = getReviewerId(rev)
-              const isConflict = isReviewerConflict(rev)
-              return (
-                <option key={id} value={id} disabled={isConflict}>
-                  {formatReviewerOptionLabel(rev)}
-                  {isConflict ? ' — Không thể tự thẩm định' : ''}
-                </option>
-              )
-            })}
-          </select>
-        )}
-
-        {selectedInfo && (
-          <div
-            style={{
-              marginTop: 4,
-              padding: '8px 10px',
-              borderRadius: 6,
-              background: '#fff',
-              border: '1px solid var(--line)',
-              fontSize: 12,
-              color: 'var(--muted)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 2,
-            }}
-          >
-            <strong style={{ color: 'var(--ink)', fontSize: 12.5 }}>
-              {selectedInfo.prefixName}
-            </strong>
-            <span>
-              {[selectedInfo.contact, selectedInfo.workplace].filter(Boolean).join(' · ') || 'Chưa cập nhật liên hệ'}
-            </span>
-            {selectedInfo.specs && <span>Chuyên khoa: {selectedInfo.specs}</span>}
-          </div>
-        )}
-      </div>
-
-      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-        <button
-          type="button"
-          className="btn secondary sm"
-          onClick={onCancel}
-          disabled={actionLoading}
-        >
-          Hủy
-        </button>
-        <button
-          type="submit"
-          className="btn sm"
-          disabled={!selectedReviewerId || loadingReviewers || reviewers.length === 0 || actionLoading}
-        >
-          {actionLoading ? 'Đang phân công...' : 'Xác nhận phân công'}
-        </button>
-      </div>
-    </form>
-  )
+export default function ReportDetailModal({ open = false, report, ...props }) {
+  if (!open || !report) return null
+  return <ReportDetail key={report.id || report._id || report.reference} report={report} {...props} />
 }
 
-function ClinicalAssessmentCard({
-  assessment,
-  userMap = {},
-  canAssignReviewer = false,
-  assignOpen = false,
-  onToggleAssign,
-  onUnassignReviewer,
-  reviewers = [],
-  loadingReviewers = false,
-  selectedReviewerId = '',
-  onChangeReviewerId,
-  onConfirmAssign,
-  conflictIds = new Set(),
-  actionLoading = false,
-}) {
-  const status = String(assessment?.status || '').toUpperCase().trim()
-  const reviewerId =
-    assessment?.reviewer?.user_id ||
-    assessment?.reviewer?.id ||
-    assessment?.reviewer_id ||
-    assessment?.reviewerId ||
-    null
-  const mappedReviewer = reviewerId ? userMap?.[String(reviewerId)] : null
-  const rawReviewerName =
-    assessment?.reviewer?.users?.full_name ||
-    assessment?.reviewer?.users?.fullName ||
-    assessment?.reviewer?.full_name ||
-    assessment?.reviewer?.fullName ||
-    assessment?.reviewer?.name ||
-    assessment?.reviewer_name ||
-    assessment?.reviewerName ||
-    mappedReviewer?.users?.full_name ||
-    mappedReviewer?.full_name ||
-    mappedReviewer?.fullName ||
-    mappedReviewer?.name ||
-    'Dược sĩ kiểm duyệt'
-  const reviewerName = rawReviewerName.startsWith('DS.')
-    ? rawReviewerName
-    : rawReviewerName === 'Dược sĩ kiểm duyệt'
-      ? rawReviewerName
-      : `DS. ${rawReviewerName}`
-  const reviewerEmail =
-    assessment?.reviewer?.users?.email ||
-    assessment?.reviewer?.email ||
-    assessment?.reviewer_email ||
-    mappedReviewer?.email ||
-    ''
-  const isCompletedAssessment = Boolean(
-    assessment && (status === 'COMPLETED' || assessment?.finding || assessment?.completed_at)
-  )
-  const requestInfoNotes = (assessment?.request_info_notes || '').trim()
-  const rationale = (assessment?.rationale || '').trim()
-  const findingKey = String(assessment?.finding || '').toUpperCase().trim()
-  const findingCfg = CLINICAL_FINDINGS[findingKey] || {
-    label: assessment?.finding || 'Đã có kết luận',
-    bg: '#f1f5f9',
-    border: '#cbd5e1',
-    color: '#334155',
-    icon: Info,
-  }
-  const FindingIcon = findingCfg.icon
-
-  return (
-    <section
-      className="ud-section"
-      style={{
-        background: '#fafbf9',
-        border: '1px solid var(--line)',
-        borderRadius: 8,
-        padding: '16px 18px',
-      }}
-    >
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'baseline',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: 10,
-          marginBottom: 14,
-        }}
-      >
-        <h3 style={{ margin: 0 }}>Đánh giá chuyên môn</h3>
-        <span style={{ fontSize: 12, color: 'var(--muted)' }}>
-          Tham vấn chuyên môn — quyết định cuối cùng thuộc Quản trị viên
-        </span>
-      </div>
-
-      {/* ── Trường hợp 1: clinical_assessment === null (Chưa có người nhận ca - AC9) ── */}
-      {!assessment && (
-        <div
-          style={{
-            padding: '12px 14px',
-            borderRadius: 6,
-            background: '#ffffff',
-            border: '1px solid var(--line)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: 12,
-          }}
-        >
-          <span style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.5 }}>
-            Chưa có dược sĩ kiểm duyệt nào nhận thẩm định ca này.
-          </span>
-
-          {canAssignReviewer && (
-            <button
-              type="button"
-              className="ud-copy"
-              onClick={onToggleAssign}
-              disabled={actionLoading}
-              style={{
-                borderRadius: 6,
-                padding: '5px 12px',
-                fontSize: 12,
-                color: assignOpen ? 'var(--forest)' : undefined,
-                borderColor: assignOpen ? 'var(--forest)' : undefined,
-                background: assignOpen ? 'var(--pale)' : '#fff',
-              }}
-            >
-              <span>{assignOpen ? 'Đóng' : 'Phân công kiểm duyệt viên'}</span>
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* ── Trường hợp 2: Đã phân công / đang thẩm định (chưa hoàn thành kết luận) ── */}
-      {assessment && !isCompletedAssessment && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div
-            style={{
-              padding: '12px 14px',
-              borderRadius: 6,
-              background: '#ffffff',
-              border: '1px solid var(--line)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: 12,
-              fontSize: 13,
-              lineHeight: 1.5,
-              color: 'var(--ink)',
-            }}
-          >
-            <span>
-              {status === 'CLAIMED' ? 'Đang được thẩm định bởi ' : 'Đã phân công cho '}
-              <strong>{reviewerName}</strong>
-              {assessment.created_at ? (
-                <span style={{ color: 'var(--muted)' }}>
-                  {' '}· Nhận ca {formatDateTime(assessment.created_at)}
-                </span>
-              ) : null}
-            </span>
-
-            {canAssignReviewer && (
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className="ud-copy"
-                  onClick={onToggleAssign}
-                  disabled={actionLoading}
-                  style={{
-                    borderRadius: 6,
-                    padding: '4px 10px',
-                    fontSize: 12,
-                    color: assignOpen ? 'var(--forest)' : undefined,
-                    borderColor: assignOpen ? 'var(--forest)' : undefined,
-                    background: assignOpen ? 'var(--pale)' : '#fff',
-                  }}
-                >
-                  <span>{assignOpen ? 'Đóng' : 'Đổi người'}</span>
-                </button>
-                {onUnassignReviewer && (
-                  <button
-                    type="button"
-                    className="ud-copy"
-                    onClick={onUnassignReviewer}
-                    disabled={actionLoading}
-                    style={{
-                      borderRadius: 6,
-                      padding: '4px 10px',
-                      fontSize: 12,
-                    }}
-                  >
-                    <span>Gỡ</span>
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-
-          {requestInfoNotes && (
-            <div
-              style={{
-                padding: '10px 14px',
-                borderRadius: 6,
-                background: '#fffbeb',
-                border: '1px solid #fde68a',
-                fontSize: 13,
-                color: '#78350f',
-                lineHeight: 1.6,
-              }}
-            >
-              <div style={{ fontSize: 12, fontWeight: 600, color: '#92400e', marginBottom: 4 }}>
-                Đề nghị hỏi thêm thông tin
-              </div>
-              <div style={{ whiteSpace: 'pre-wrap' }}>{requestInfoNotes}</div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* ── Trường hợp 3: clinical_assessment.status === "COMPLETED" (Đã có kết quả thẩm định - AC4, AC5, AC7) ── */}
-      {assessment && isCompletedAssessment && (
-        <dl
-          className="ud-list"
-          style={{
-            background: '#ffffff',
-            border: '1px solid var(--line)',
-            borderRadius: 6,
-            padding: '4px 16px',
-          }}
-        >
-          <div className="ud-row" style={{ padding: '13px 0' }}>
-            <dt>Mức kết luận</dt>
-            <dd>
-              <span
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  padding: '3px 10px',
-                  borderRadius: 6,
-                  fontSize: 12.5,
-                  fontWeight: 600,
-                  backgroundColor: findingCfg.bg,
-                  color: findingCfg.color,
-                  border: `1px solid ${findingCfg.border}`,
-                }}
-              >
-                <FindingIcon style={{ width: 14, height: 14, flexShrink: 0 }} />
-                <span>{findingCfg.label}</span>
-              </span>
-            </dd>
-          </div>
-
-          <div className="ud-row" style={{ padding: '13px 0' }}>
-            <dt>Giải trình chuyên môn</dt>
-            <dd style={{ fontWeight: 400, lineHeight: 1.65, whiteSpace: 'pre-wrap' }}>
-              {rationale || 'Không có giải trình chi tiết.'}
-            </dd>
-          </div>
-
-          {requestInfoNotes && (
-            <div className="ud-row" style={{ padding: '13px 0' }}>
-              <dt>Đề nghị hỏi thêm</dt>
-              <dd style={{ fontWeight: 400, color: '#92400e', lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>
-                {requestInfoNotes}
-              </dd>
-            </div>
-          )}
-
-          <div className="ud-row" style={{ padding: '13px 0' }}>
-            <dt>Người thẩm định</dt>
-            <dd>
-              <div style={{ lineHeight: 1.5 }}>
-                <strong>{reviewerName}</strong>
-                {reviewerEmail && (
-                  <span style={{ color: 'var(--muted)', fontWeight: 400 }}> ({reviewerEmail})</span>
-                )}
-              </div>
-              <div style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 400, marginTop: 6, lineHeight: 1.5 }}>
-                Nhận ca {formatDateTime(assessment.created_at)} · Hoàn thành{' '}
-                {formatDateTime(assessment.completed_at)}
-                {assessment.locked_at != null && ` · Đã khóa (${formatDateTime(assessment.locked_at)})`}
-              </div>
-            </dd>
-          </div>
-        </dl>
-      )}
-      {/* ── Form inline Phân công / Đổi dược sĩ kiểm duyệt viên ── */}
-      {canAssignReviewer && assignOpen && (
-        <ReviewerAssignForm
-          reviewers={reviewers}
-          loadingReviewers={loadingReviewers}
-          selectedReviewerId={selectedReviewerId}
-          onChangeReviewerId={onChangeReviewerId}
-          onConfirmAssign={onConfirmAssign}
-          onCancel={onToggleAssign}
-          conflictIds={conflictIds}
-          actionLoading={actionLoading}
-        />
-      )}
-    </section>
-  )
-}
-
-/**
- * ReportDetailModal Component
- */
-export default function ReportDetailModal({
-  open = false,
-  report = null,
+function ReportDetail({
+  report,
   onClose,
   onUpdated,
   adminList: propAdminList = [],
@@ -691,17 +214,22 @@ export default function ReportDetailModal({
   userMap: propUserMap = {},
   routingRules = null,
 }) {
-  const [activeTab, setActiveTab] = useState('general') // 'general' | 'evidence' | 'payments'
-  const [detail, setDetail] = useState(null)
-  const [loadingDetail, setLoadingDetail] = useState(false)
+  const [activeTab, setActiveTab] = useState('general')
+  const [detail, setDetail] = useState(report)
+  const [loadingDetail, setLoadingDetail] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const bodyRef = useRef(null)
+  const requestVersion = useRef(0)
+  const tabsId = useId()
+  const reportId = report.id || report._id
   const [submitting, setSubmitting] = useState(false)
   const [actionLoading, setActionLoading] = useState(false)
   const [errorMsg, setErrorMsg] = useState(null)
 
   // Form states
-  const [newStatus, setNewStatus] = useState('OPEN')
+  const [newStatus, setNewStatus] = useState(report.status || 'OPEN')
   const [refund, setRefund] = useState(false)
-  const [adminNotes, setAdminNotes] = useState('')
+  const [adminNotes, setAdminNotes] = useState(report.admin_notes || report.adminNotes || '')
 
   // Inline panel states (Reassign, Reclassify & Assign Clinical Reviewer)
   const [activeInlineAction, setActiveInlineAction] = useState(null) // 'reassign' | 'reclassify' | 'assign_reviewer' | null
@@ -775,107 +303,93 @@ export default function ReportDetailModal({
     mergedUserMap[String(currentReviewer.id)] = currentReviewer
   }
 
-  const fetchDetail = async (silent = false, options = {}) => {
-    const reportId = report?.id || report?._id
+  const fetchDetail = useCallback((silent = false, options = {}) => {
     if (!reportId) return
-    if (!silent) setLoadingDetail(true)
-    try {
-      const res = await getAdminReportDetail(reportId)
-      const fullData = res?.data || res?.report || res || {}
-      if (fullData && typeof fullData === 'object') {
-        setDetail((prev) => {
-          const next = { ...prev, ...fullData }
-          if (
-            options.preserveAssignedReviewerIfMissing &&
-            !extractClinicalAssessment(fullData) &&
-            prev?.clinical_assessment
-          ) {
-            next.clinical_assessment = prev.clinical_assessment
+    const version = ++requestVersion.current
+    return getAdminReportDetail(reportId)
+      .then((res) => {
+        if (version !== requestVersion.current) return
+        const fresh = res?.data || res?.report || res || {}
+        setDetail((previous) => {
+          const next = { ...previous, ...fresh }
+          if (options.preserveAssignedReviewerIfMissing && !extractClinicalAssessment(fresh)) {
+            next.clinical_assessment = previous.clinical_assessment
           }
           return next
         })
-        if (fullData.status) setNewStatus(fullData.status)
-        if (fullData.admin_notes != null || fullData.adminNotes != null) {
-          setAdminNotes(fullData.admin_notes ?? fullData.adminNotes ?? '')
+        if (!silent) {
+          setNewStatus(fresh.status || 'OPEN')
+          setAdminNotes(fresh.admin_notes ?? fresh.adminNotes ?? '')
         }
-      }
-    } catch (err) {
-      console.warn('[ReportDetailModal] Không thể tải chi tiết bổ sung:', err)
-    } finally {
-      if (!silent) setLoadingDetail(false)
-    }
-  }
+        setLoadFailed(false)
+      })
+      .catch((error) => {
+        if (version !== requestVersion.current) return
+        setLoadFailed(true)
+        setErrorMsg(error.message || 'Không tải được chi tiết khiếu nại.')
+      })
+      .finally(() => {
+        if (version === requestVersion.current) setLoadingDetail(false)
+      })
+  }, [reportId])
 
   useEffect(() => {
-    if (!open || !report) {
-      setDetail(null)
-      setErrorMsg(null)
-      setActiveInlineAction(null)
-      setActiveTab('general')
-      return
-    }
-
-    setDetail(report)
-    setNewStatus(report.status || 'OPEN')
-    setAdminNotes(report.admin_notes || report.adminNotes || '')
-    setErrorMsg(null)
-    setActiveInlineAction(null)
-    setActiveTab('general')
-
     fetchDetail()
-  }, [open, report])
+    return () => { requestVersion.current += 1 }
+  }, [fetchDetail])
 
-  if (!open || !report) return null
-
-  const data = detail || report
-  const reporter = getReporterInfo(data)
-  const topicCfg = TOPICS[data.topic] || TOPICS.OTHER
-  const currentStatusCfg = STATUSES[data.status] || { label: data.status || 'Chưa rõ', tone: 'neutral' }
-
-  const statusToneMap = {
-    OPEN: 'danger',
-    IN_PROGRESS: 'warn',
-    RESOLVED: 'positive',
+  function reloadDetail() {
+    setErrorMsg(null)
+    setLoadingDetail(true)
+    fetchDetail(true)
   }
 
-  // Thông tin tư vấn & dược sĩ
-  const consultation = data.consultation || data.consultation_session || data.session || null
-  const pharmacistName =
-    consultation?.pharmacist?.full_name ||
-    consultation?.pharmacist_name ||
-    data.pharmacist_name ||
-    data.pharmacist?.full_name ||
-    null
-  const consultationTopic =
-    consultation?.topic || consultation?.title || consultation?.reason || null
-  const consultationTime =
-    consultation?.start_time || consultation?.created_at || consultation?.time || null
-  const isPharmacistFlagged = Boolean(
-    data.pharmacist_flagged ||
-    data.session?.pharmacist?.flagged ||
-    consultation?.pharmacist?.flagged ||
-    consultation?.pharmacist_flagged
-  )
+  function selectTab(id) {
+    setActiveTab(id)
+    bodyRef.current?.scrollTo({ top: 0 })
+  }
 
-  // DFOI-308 AC7 / 328 mục 4: giải quyết kèm hoàn tiền chỉ khi khiếu nại gắn phiên và đang chọn RESOLVED.
-  const canRefund = Boolean(data.session_id || consultation?.id) && newStatus === 'RESOLVED'
+  function handleTabKeys(event, index) {
+    const last = REPORT_TABS.length - 1
+    const nextIndex = {
+      ArrowLeft: index === 0 ? last : index - 1,
+      ArrowRight: index === last ? 0 : index + 1,
+      Home: 0,
+      End: last,
+    }[event.key]
+    if (nextIndex === undefined) return
+    event.preventDefault()
+    event.currentTarget.parentElement.children[nextIndex].focus()
+    selectTab(REPORT_TABS[nextIndex].id)
+  }
 
+  const data = detail
+  const reporter = getReporterInfo(data)
+  const currentStatus = data.status === 'DISMISSED' ? { label: 'Đã bác bỏ', tone: 'neutral' }
+    : STATUSES[data.status] || { label: data.status || 'Chưa rõ', tone: 'neutral' }
+  const consultation = data.consultation || data.consultation_session || data.session
+  const pharmacistName = consultation?.pharmacist?.full_name || consultation?.pharmacist_name
+    || data.pharmacist_name || data.pharmacist?.full_name || data.target_pharmacist_name
+  const consultationTopic = consultation?.topic || consultation?.title || consultation?.reason
+  const refundablePayment = data.refundable_payment
+  const canRefund = Boolean(refundablePayment) && newStatus === 'RESOLVED'
   const attachments = Array.isArray(data.attachments) ? data.attachments : []
-  const payments = Array.isArray(data.related_payments)
-    ? data.related_payments
-    : Array.isArray(data.payments)
-    ? data.payments
-    : []
+  const payments = Array.isArray(data.related_payments) ? data.related_payments : Array.isArray(data.payments) ? data.payments : []
   const clinicalAssessment = extractClinicalAssessment(data)
-  const isClinicalScope = isClinicalReportScope(data, routingRules)
-  const showClinicalAssessment = isClinicalScope || clinicalAssessment != null
-  const reportStatusUpper = String(data.status || '').toUpperCase().trim()
-  const assessmentStatusUpper = String(clinicalAssessment?.status || '').toUpperCase().trim()
-  const canAssignReviewer =
-    isClinicalScope &&
-    reportStatusUpper !== 'RESOLVED' &&
-    reportStatusUpper !== 'DISMISSED' &&
-    assessmentStatusUpper !== 'COMPLETED'
+  const isClinicalScope = data.requires_clinical_review ?? isClinicalReportScope(data, routingRules)
+  const assessmentStatus = String(clinicalAssessment?.status || '').toUpperCase().trim()
+  const clinicalComplete = assessmentStatus === 'COMPLETED'
+  const closed = ['RESOLVED', 'DISMISSED'].includes(data.status)
+  const hasReviewResult = clinicalComplete || Boolean(clinicalAssessment?.finding || clinicalAssessment?.completed_at)
+  const canAssignReviewer = isClinicalScope && !closed && !hasReviewResult
+  const ownerBlocked = loadFailed ? 'Cần tải lại chi tiết ca trước khi xử lý.'
+    : loadingDetail ? 'Đang tải chi tiết khiếu nại.'
+    : !data.viewer_id || !data.updated_at ? 'Chưa tải được quyền xử lý ca.'
+    : !data.assigned_to ? 'Hãy nhận ca hoặc chuyển giao cho Admin khác.'
+    : data.assigned_to !== data.viewer_id ? 'Ca đang do Admin khác phụ trách.' : ''
+  const decisionBlocked = ownerBlocked || closed || (newStatus === 'RESOLVED' && (
+    (isClinicalScope && !clinicalComplete) || !adminNotes.trim()
+  ))
 
   const conflictIds = new Set(
     [
@@ -896,8 +410,7 @@ export default function ReportDetailModal({
 
   const assigneeName = formatAssigneeLabel(data, mergedAdminMap)
   const clinicalReviewerLabel = resolveClinicalReviewerName(data, mergedUserMap)
-  const hasClinicalReviewer = Boolean(clinicalReviewerLabel)
-  const events = Array.isArray(data.events) ? data.events : []
+  const events = Array.isArray(data.events) ? [...data.events].reverse() : []
 
   // ── ACTION 1: Nhận xử lý ca (Claim - Atomic) ──
   const handleClaim = async () => {
@@ -1010,8 +523,8 @@ export default function ReportDetailModal({
   }
 
   // ── ACTION 3B: Phân công Dược sĩ kiểm duyệt viên (Clinical Reviewer) ──
-  const handleToggleAssignReviewer = async (inlineKey = 'assign_reviewer') => {
-    const targetKey = typeof inlineKey === 'string' ? inlineKey : 'assign_reviewer'
+  const handleToggleAssignReviewer = async () => {
+    const targetKey = 'assign_reviewer'
     setErrorMsg(null)
     if (activeInlineAction === targetKey) {
       setActiveInlineAction(null)
@@ -1201,6 +714,7 @@ export default function ReportDetailModal({
 
   const handleSubmit = async (e) => {
     e?.preventDefault?.()
+    if (decisionBlocked || submitting || actionLoading) return
     const reportId = data.id || data._id
     if (!reportId) {
       setErrorMsg('Không tìm thấy thông tin khiếu nại để cập nhật.')
@@ -1216,6 +730,7 @@ export default function ReportDetailModal({
         adminNotes: adminNotes.trim(),
         admin_notes: adminNotes.trim(),
         refund: canRefund && refund,
+        expectedUpdatedAt: data.updated_at,
       }
       const res = await updateAdminReport(reportId, payload)
       const updatedData = res?.data || res?.report || res || { ...data, ...payload }
@@ -1224,1052 +739,368 @@ export default function ReportDetailModal({
         onUpdated(
           updatedData,
           payload.refund
-            ? 'Đã giải quyết khiếu nại và tạo lệnh hoàn tiền phiên tư vấn.'
+            ? 'Đã chốt khiếu nại và tạo lệnh hoàn tiền.'
             : `Đã cập nhật khiếu nại sang trạng thái "${STATUSES[newStatus]?.label || newStatus}".`
         )
       }
       onClose()
     } catch (err) {
       setErrorMsg(err.message || 'Cập nhật khiếu nại không thành công. Vui lòng thử lại.')
+      if (err.status === 409) setLoadFailed(true)
     } finally {
       setSubmitting(false)
     }
   }
 
+  const caseBusy = actionLoading || submitting
+  const actionsUnavailable = caseBusy || loadingDetail || loadFailed
+  const tabCounts = { evidence: attachments.length, payments: payments.length }
+  const decisionActor = resolveAdminName(data.decision_by, mergedAdminMap)
+  const decisionNotes = data.admin_notes || data.adminNotes
+  const clinicalFinding = CLINICAL_FINDINGS[clinicalAssessment?.finding] || clinicalAssessment?.finding
+  const effectiveAdmins = adminOptions.filter((admin) => (admin.id || admin.user_id || admin._id) !== data.assigned_to)
+  const reviewerCandidates = reviewers.filter((reviewer) => reviewerOptionId(reviewer))
+  const cancelInline = () => setActiveInlineAction(null)
+
   return (
-    <div
-      className="backdrop"
-      style={{
-        position: 'fixed',
-        inset: 0,
-        backgroundColor: 'rgba(15, 23, 42, 0.6)',
-        backdropFilter: 'blur(4px)',
-        WebkitBackdropFilter: 'blur(4px)',
-        zIndex: 1000,
-        display: 'grid',
-        placeItems: 'center',
-        padding: '20px 16px',
-      }}
-      onClick={onClose}
-    >
-      <div
-        className="modal"
-        style={{
-          position: 'relative',
-          background: '#fff',
-          borderRadius: 10,
-          width: 'min(780px, 100%)',
-          maxHeight: '90vh',
-          display: 'flex',
-          flexDirection: 'column',
-          textAlign: 'left',
-          boxShadow: '0 24px 60px rgba(0,0,0,0.25)',
-          borderTop: '4px solid var(--forest)',
-          padding: 0,
-          overflow: 'hidden',
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* ── 1. MODAL HEADER ── */}
-        <header
-          style={{
-            padding: '14px 20px',
-            borderBottom: '1px solid var(--line)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            background: '#fff',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <h2 style={{ fontSize: 16, fontWeight: 600, color: 'var(--forest)', margin: 0 }}>
-              Hồ sơ khiếu nại {data.reference ? `#${data.reference}` : ''}
-            </h2>
-            {loadingDetail && (
-              <span
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 4,
-                  fontSize: 11.5,
-                  color: 'var(--muted)',
-                }}
-              >
-                <Loader2 style={{ width: 12, height: 12, animation: 'spin 1s linear infinite' }} />
-                Đang tải chi tiết...
-              </span>
-            )}
-          </div>
-
-          <div className="ud-head-actions">
+    <PharmacyDialog
+      title={data.reference ? `Khiếu nại #${data.reference}` : 'Chi tiết khiếu nại'}
+      status={<span className={`ut-state ${currentStatus.tone}`}>{currentStatus.label}</span>}
+      onClose={onClose}
+      busy={caseBusy}
+      bodyRef={bodyRef}
+      className="report-detail-dialog"
+      navigation={
+        <div className="report-detail-tabs" role="tablist" aria-label="Chi tiết khiếu nại">
+          {REPORT_TABS.map(({ id, label, icon: Icon }, index) => (
             <button
+              key={id}
               type="button"
-              className="ud-head-close"
-              onClick={onClose}
-              aria-label="Đóng"
+              id={`${tabsId}-tab-${id}`}
+              role="tab"
+              aria-selected={activeTab === id}
+              aria-controls={`${tabsId}-panel-${id}`}
+              tabIndex={activeTab === id ? 0 : -1}
+              onClick={() => selectTab(id)}
+              onKeyDown={(event) => handleTabKeys(event, index)}
             >
-              <X style={{ width: 16, height: 16 }} />
+              <Icon aria-hidden="true" />
+              <span>{label}</span>
+              {tabCounts[id] > 0 && <span className="report-detail-count">{tabCounts[id]}</span>}
             </button>
-          </div>
-        </header>
-
-        {/* ── 2. THANH TAB ĐIỀU HƯỚNG ── */}
-        <div className="pm-modal-tabs">
-          <button
-            type="button"
-            className={`pm-modal-tab ${activeTab === 'general' ? 'active' : ''}`}
-            onClick={() => setActiveTab('general')}
-          >
-            <FileText className="icon-sm" />
-            <span>Hồ sơ & Xử lý</span>
-          </button>
-
-          <button
-            type="button"
-            className={`pm-modal-tab ${activeTab === 'evidence' ? 'active' : ''}`}
-            onClick={() => setActiveTab('evidence')}
-          >
-            <MessageSquare className="icon-sm" />
-            <span>Bằng chứng đính kèm</span>
-            {attachments.length > 0 && (
-              <span className="pa-tab-badge">{attachments.length}</span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            className={`pm-modal-tab ${activeTab === 'payments' ? 'active' : ''}`}
-            onClick={() => setActiveTab('payments')}
-          >
-            <CreditCard className="icon-sm" />
-            <span>Giao dịch liên quan</span>
-            {payments.length > 0 && (
-              <span className="pa-tab-badge">{payments.length}</span>
-            )}
-          </button>
+          ))}
         </div>
+      }
+    >
+      {loadingDetail && <p role="status" className="report-detail-loading">Đang tải chi tiết khiếu nại…</p>}
+      <ErrorStrip error={errorMsg} onRetry={loadFailed ? reloadDetail : undefined} />
 
-        {/* ── 3. MODAL CONTENT ── */}
-        <div
-          style={{
-            padding: '20px 24px',
-            overflowY: 'auto',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 20,
-          }}
-        >
-          {errorMsg && (
-            <div className="error-strip" role="alert" style={{ margin: 0 }}>
-              <AlertCircle style={{ width: 15, height: 15, flexShrink: 0 }} />
-              <span>{errorMsg}</span>
-            </div>
-          )}
+      <section role="tabpanel" tabIndex={0} id={`${tabsId}-panel-general`} aria-labelledby={`${tabsId}-tab-general`} hidden={activeTab !== 'general'}>
+        <div className="report-detail-workspace">
+          <div className="report-detail-stack">
+            <section className="report-detail-card">
+              <h3>Nội dung khiếu nại</h3>
+              <p className="report-detail-copy">{data.reason || data.content || data.description || 'Chưa có nội dung khiếu nại.'}</p>
+              <div className="report-detail-case-meta">
+                <h4>Thông tin hồ sơ</h4>
+                <dl className="report-detail-metadata">
+                  <DetailField label="Người gửi">
+                    <strong>{reporter.fullName}</strong>
+                    <span className="report-detail-muted">{reporter.role}</span>
+                  </DetailField>
+                  {(reporter.email || reporter.phone) && (
+                    <DetailField label="Liên hệ">
+                      {reporter.email && <a href={`mailto:${reporter.email}`}>{reporter.email}</a>}
+                      {reporter.phone && <a href={`tel:${reporter.phone}`}>{reporter.phone}</a>}
+                    </DetailField>
+                  )}
+                  {data.created_at && <DetailField label="Thời gian gửi">{formatDateTime(data.created_at)}</DetailField>}
+                  {(pharmacistName || data.target_pharmacist_id) && (
+                    <DetailField label="Dược sĩ liên quan">{pharmacistName || `Dược sĩ (${String(data.target_pharmacist_id).slice(0, 8)})`}</DetailField>
+                  )}
+                  {data.order_id
+                    ? <DetailField label="Đơn thuốc"><Link to={`/orders?order=${data.order_id}`}>Mở đơn thuốc</Link></DetailField>
+                    : consultationTopic && <DetailField label="Phiên tư vấn">{consultationTopic}</DetailField>}
+                </dl>
+              </div>
+            </section>
 
-          {/* ════ TAB 1: HỒ SƠ KHIẾU NẠI, PHÂN LUỒNG & XỬ LÝ (BỐ CỤC DỌC 1 CỘT ĐƠN GIẢN) ════ */}
-          {activeTab === 'general' && (
-            <div className="ud-stack">
-              {/* KHỐI 1: PHÂN LUỒNG & TIẾP NHẬN */}
-              <section className="ud-section">
-                  <h3>Phân luồng & Tiếp nhận</h3>
-                  <dl className="ud-list">
-                    {/* Danh mục + nút Phân loại lại */}
-                    <div className="ud-row" style={{ alignItems: 'center' }}>
-                      <dt>Danh mục</dt>
-                      <dd
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 10,
-                          flexWrap: 'wrap',
-                          margin: 0,
-                        }}
-                      >
-                        <strong>{getCategoryLabel(data)}</strong>
-                        <button
-                          type="button"
-                          className="ud-copy"
-                          onClick={handleToggleReclassify}
-                          disabled={actionLoading}
-                          style={{
-                            borderRadius: 9999,
-                            padding: '3px 12px',
-                            fontSize: 12,
-                            color: activeInlineAction === 'reclassify' ? 'var(--forest)' : undefined,
-                            borderColor: activeInlineAction === 'reclassify' ? 'var(--forest)' : undefined,
-                            background: activeInlineAction === 'reclassify' ? 'var(--pale)' : '#fff',
-                          }}
-                        >
-                          <span>
-                            {activeInlineAction === 'reclassify' ? 'Đóng' : 'Phân loại lại'}
-                          </span>
-                        </button>
-                      </dd>
-                    </div>
-
-                    {/* Form inline Phân loại lại ngay bên dưới dòng Danh mục */}
-                    {activeInlineAction === 'reclassify' && (
-                      <form
-                        onSubmit={handleConfirmReclassify}
-                        style={{
-                          margin: '4px 0 10px',
-                          padding: '14px 16px',
-                          background: '#fafbf9',
-                          border: '1px solid var(--line)',
-                          borderLeft: '3px solid var(--forest)',
-                          borderRadius: 6,
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: 10,
-                        }}
-                      >
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                          <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink)' }}>
-                            Chọn danh mục mới (hợp lệ theo vai trò {reporter.role})
-                          </label>
-                          <select
-                            value={reclassifyCategory}
-                            onChange={(e) => setReclassifyCategory(e.target.value)}
-                            required
-                            style={{
-                              width: '100%',
-                              padding: '7px 10px',
-                              fontSize: 13,
-                              borderRadius: 6,
-                              border: '1px solid var(--line)',
-                              background: '#fff',
-                            }}
-                          >
-                            <option value="">-- Chọn danh mục --</option>
-                            {validCategoriesForRole.map((cat) => (
-                              <option
-                                key={cat.value}
-                                value={cat.value}
-                                disabled={cat.value === data.category}
-                              >
-                                {cat.label} {cat.value === data.category ? '(Hiện tại)' : ''}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink)' }}>
-                              Lý do phân loại lại (bắt buộc 10–500 ký tự)
-                            </label>
-                            <span
-                              style={{
-                                fontSize: 11.5,
-                                color:
-                                  (trimmedReclassifyReason.length > 0 && trimmedReclassifyReason.length < 10) ||
-                                  trimmedReclassifyReason.length > 500
-                                    ? 'var(--red)'
-                                    : 'var(--muted)',
-                              }}
-                            >
-                              {trimmedReclassifyReason.length}/500
-                            </span>
-                          </div>
-                          <textarea
-                            rows={2}
-                            maxLength={550}
-                            value={reclassifyReason}
-                            onChange={(e) => setReclassifyReason(e.target.value)}
-                            placeholder="Nhập lý do phân loại lại danh mục (từ 10 đến 500 ký tự)..."
-                            required
-                            style={{
-                              width: '100%',
-                              padding: '8px 10px',
-                              fontSize: 12.5,
-                              borderRadius: 6,
-                              border: '1px solid var(--line)',
-                              fontFamily: 'inherit',
-                              resize: 'vertical',
-                              boxSizing: 'border-box',
-                              background: '#fff',
-                            }}
-                          />
-                        </div>
-
-                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                          <button
-                            type="button"
-                            className="btn secondary sm"
-                            onClick={() => setActiveInlineAction(null)}
-                            disabled={actionLoading}
-                          >
-                            Hủy
-                          </button>
-                          <button
-                            type="submit"
-                            className="btn sm"
-                            disabled={!isReclassifyValid || actionLoading}
-                          >
-                            {actionLoading ? 'Đang lưu...' : 'Lưu phân loại lại'}
-                          </button>
-                        </div>
-                      </form>
-                    )}
-
-                    <Row label="Hàng chờ">
-                      <span>{QUEUES[resolveReportQueue(data, routingRules)]?.label || data.queue || '—'}</span>
-                    </Row>
-
-                    <Row label="Mức độ ưu tiên">
-                      <PriorityBadge priority={resolveReportPriority(data, routingRules)} />
-                    </Row>
-
-                    {/* Người phụ trách (Admin) + nút Nhận xử lý / Bỏ nhận / Chuyển giao - chỉ áp dụng cho ca không thuộc phạm vi chuyên môn */}
-                    {!isClinicalScope && (
-                      <>
-                        <div className="ud-row" style={{ alignItems: 'center' }}>
-                          <dt>Người phụ trách</dt>
-                          <dd
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              gap: 10,
-                              flexWrap: 'wrap',
-                              margin: 0,
-                            }}
-                          >
-                            {assigneeName && assigneeName !== 'Chưa giao' ? (
-                              <span style={{ fontSize: 13, color: 'var(--ink)' }}>
-                                {assigneeName}
-                              </span>
-                            ) : (
-                              <span style={{ fontSize: 13, color: 'var(--muted)' }}>
-                                Chưa giao
-                              </span>
-                            )}
-
-                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                              {!data.assigned_to ? (
-                                <button
-                                  type="button"
-                                  className="ud-copy"
-                                  onClick={handleClaim}
-                                  disabled={actionLoading}
-                                  style={{
-                                    borderRadius: 9999,
-                                    padding: '3px 12px',
-                                    fontSize: 12,
-                                    color: 'var(--forest)',
-                                    borderColor: 'var(--forest)',
-                                  }}
-                                >
-                                  <span>Nhận ca</span>
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  className="ud-copy"
-                                  onClick={handleUnassign}
-                                  disabled={actionLoading}
-                                  style={{
-                                    borderRadius: 9999,
-                                    padding: '3px 12px',
-                                    fontSize: 12,
-                                  }}
-                                >
-                                  <span>Bỏ nhận</span>
-                                </button>
-                              )}
-
-                              <button
-                                type="button"
-                                className="ud-copy"
-                                onClick={handleToggleReassign}
-                                disabled={actionLoading}
-                                style={{
-                                  borderRadius: 9999,
-                                  padding: '3px 12px',
-                                  fontSize: 12,
-                                  color: activeInlineAction === 'reassign' ? 'var(--forest)' : undefined,
-                                  borderColor: activeInlineAction === 'reassign' ? 'var(--forest)' : undefined,
-                                  background: activeInlineAction === 'reassign' ? 'var(--pale)' : '#fff',
-                                }}
-                              >
-                                <span>
-                                  {activeInlineAction === 'reassign' ? 'Đóng' : 'Chuyển giao'}
-                                </span>
-                              </button>
-                            </div>
-                          </dd>
-                        </div>
-
-                        {/* Form inline Chuyển giao ngay bên dưới dòng Người đang phụ trách */}
-                        {activeInlineAction === 'reassign' && (
-                          <form
-                            onSubmit={handleConfirmReassign}
-                            style={{
-                              margin: '4px 0 10px',
-                              padding: '14px 16px',
-                              background: '#fafbf9',
-                              border: '1px solid var(--line)',
-                              borderLeft: '3px solid var(--forest)',
-                              borderRadius: 6,
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: 10,
-                            }}
-                          >
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                              <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink)' }}>
-                                Chọn Quản trị viên nhận bàn giao
-                              </label>
-                              <select
-                                value={selectedAdminId}
-                                onChange={(e) => setSelectedAdminId(e.target.value)}
-                                required
-                                style={{
-                                  width: '100%',
-                                  padding: '7px 10px',
-                                  fontSize: 13,
-                                  borderRadius: 6,
-                                  border: '1px solid var(--line)',
-                                  background: '#fff',
-                                }}
-                              >
-                                <option value="">-- Chọn Quản trị viên --</option>
-                                {adminOptions.map((adm) => {
-                                  const id = adm.id || adm.user_id || adm._id
-                                  return (
-                                    <option key={id} value={id}>
-                                      {formatAdminLabel(adm)}
-                                    </option>
-                                  )
-                                })}
-                              </select>
-                            </div>
-
-                            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                              <button
-                                type="button"
-                                className="btn secondary sm"
-                                onClick={() => setActiveInlineAction(null)}
-                                disabled={actionLoading}
-                              >
-                                Hủy
-                              </button>
-                              <button
-                                type="submit"
-                                className="btn sm"
-                                disabled={!selectedAdminId.trim() || actionLoading}
-                              >
-                                {actionLoading ? 'Đang chuyển giao...' : 'Xác nhận chuyển giao'}
-                              </button>
-                            </div>
-                          </form>
-                        )}
-                      </>
-                    )}
-
-                    {/* Người phụ trách (Dược sĩ) - hiển thị ngay tại Khối Phân luồng khi thuộc phạm vi chuyên môn */}
-                    {showClinicalAssessment && (
-                      <>
-                        <div className="ud-row" style={{ alignItems: 'center' }}>
-                          <dt>Người phụ trách</dt>
-                          <dd
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              gap: 10,
-                              flexWrap: 'wrap',
-                              margin: 0,
-                            }}
-                          >
-                            {hasClinicalReviewer ? (
-                              <span style={{ fontSize: 13, color: 'var(--ink)' }}>
-                                {clinicalReviewerLabel}
-                              </span>
-                            ) : (
-                              <span style={{ fontSize: 13, color: 'var(--muted)' }}>
-                                Chưa phân công
-                              </span>
-                            )}
-
-                            {canAssignReviewer && (
-                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                                <button
-                                  type="button"
-                                  className="ud-copy"
-                                  onClick={() => handleToggleAssignReviewer('assign_reviewer_top')}
-                                  disabled={actionLoading}
-                                  style={{
-                                    borderRadius: 9999,
-                                    padding: '3px 12px',
-                                    fontSize: 12,
-                                    color:
-                                      activeInlineAction === 'assign_reviewer_top' || !hasClinicalReviewer
-                                        ? 'var(--forest)'
-                                        : undefined,
-                                    borderColor:
-                                      activeInlineAction === 'assign_reviewer_top' || !hasClinicalReviewer
-                                        ? 'var(--forest)'
-                                        : undefined,
-                                    background:
-                                      activeInlineAction === 'assign_reviewer_top' ? 'var(--pale)' : '#fff',
-                                  }}
-                                >
-                                  <span>
-                                    {activeInlineAction === 'assign_reviewer_top'
-                                      ? 'Đóng'
-                                      : hasClinicalReviewer
-                                        ? 'Đổi người thẩm định'
-                                        : 'Phân công kiểm duyệt viên'}
-                                  </span>
-                                </button>
-
-                                {hasClinicalReviewer && (
-                                  <button
-                                    type="button"
-                                    className="ud-copy"
-                                    onClick={handleUnassignReviewer}
-                                    disabled={actionLoading}
-                                    style={{
-                                      borderRadius: 9999,
-                                      padding: '3px 12px',
-                                      fontSize: 12,
-                                    }}
-                                  >
-                                    <span>Gỡ phân công</span>
-                                  </button>
-                                )}
-                              </div>
-                            )}
-                          </dd>
-                        </div>
-
-                        {canAssignReviewer && activeInlineAction === 'assign_reviewer_top' && (
-                          <ReviewerAssignForm
-                            reviewers={reviewers}
-                            loadingReviewers={loadingReviewers}
-                            selectedReviewerId={selectedReviewerId}
-                            onChangeReviewerId={setSelectedReviewerId}
-                            onConfirmAssign={handleConfirmAssignReviewer}
-                            onCancel={() => handleToggleAssignReviewer('assign_reviewer_top')}
-                            conflictIds={conflictIds}
-                            actionLoading={actionLoading}
-                            marginTop={4}
-                            marginBottom={10}
-                          />
-                        )}
-                      </>
-                    )}
-
-                    <Row label="Trạng thái hiện tại">
-                      <span className={`ut-state ${currentStatusCfg.tone || ''}`}>
-                        {currentStatusCfg.label}
-                      </span>
-                    </Row>
-                  </dl>
-                </section>
-
-                {/* CỘT 2: NGƯỜI GỬI & ĐỐI TƯỢNG LIÊN QUAN */}
-                <section className="ud-section">
-                  <h3>Người gửi & Đối tượng</h3>
-                  <dl className="ud-list">
-                    <Row label="Người khiếu nại">
-                      <strong>{reporter.fullName}</strong>
-                    </Row>
-                    <Row label="Số điện thoại">{reporter.phone}</Row>
-                    <Row label="Email">{reporter.email}</Row>
-                    <Row label="Vai trò người gửi">{reporter.role}</Row>
-                    <Row label="Thời gian gửi">{formatDateTime(data.created_at)}</Row>
-                    {(pharmacistName || data.target_pharmacist_id) && (
-                      <Row label="Dược sĩ liên quan">
-                        <strong style={{ color: 'var(--forest)' }}>
-                          {pharmacistName || `DS (${String(data.target_pharmacist_id).slice(0, 8)})`}
-                        </strong>
-                      </Row>
-                    )}
-                    {(consultationTopic || data.topic === 'CONSULTATION') && (
-                      <Row label="Phiên tư vấn">
-                        <span>{consultationTopic || 'Tư vấn sử dụng thuốc'}</span>
-                      </Row>
-                    )}
-                  </dl>
-                </section>
-
-              {/* KHỐI 3: NỘI DUNG PHẢN ÁNH */}
-              <section className="ud-section">
-                <h3 style={{ marginBottom: 10 }}>Nội dung phản ánh</h3>
-                <div
-                  style={{
-                    padding: '12px 16px',
-                    borderRadius: 8,
-                    background: '#fafbf9',
-                    border: '1px solid var(--line)',
-                    fontSize: 13.5,
-                    lineHeight: 1.65,
-                    color: 'var(--ink)',
-                    whiteSpace: 'pre-wrap',
-                    wordBreak: 'break-word',
-                  }}
-                >
-                  {data.reason || data.content || data.description || 'Không có nội dung phản ánh cụ thể.'}
-                </div>
-              </section>
-
-              {/* KHỐI 4: ĐÁNH GIÁ CHUYÊN MÔN (UC-93, UC-94) */}
-              {showClinicalAssessment && (
-                <ClinicalAssessmentCard
-                  assessment={clinicalAssessment}
-                  userMap={mergedUserMap}
-                  canAssignReviewer={canAssignReviewer}
-                  assignOpen={activeInlineAction === 'assign_reviewer'}
-                  onToggleAssign={handleToggleAssignReviewer}
-                  onUnassignReviewer={handleUnassignReviewer}
-                  reviewers={reviewers}
-                  loadingReviewers={loadingReviewers}
-                  selectedReviewerId={selectedReviewerId}
-                  onChangeReviewerId={setSelectedReviewerId}
-                  onConfirmAssign={handleConfirmAssignReviewer}
-                  conflictIds={conflictIds}
-                  actionLoading={actionLoading}
-                />
+            <section className="report-detail-card">
+              <div className="report-detail-section-head">
+                <h3>Phân luồng</h3>
+                {!closed && (
+                  <button type="button" className="btn secondary" disabled={actionsUnavailable} onClick={handleToggleReclassify}
+                    aria-expanded={activeInlineAction === 'reclassify'}>
+                    Phân loại lại
+                  </button>
+                )}
+              </div>
+              <dl className="report-detail-metadata report-detail-routing">
+                <DetailField label="Danh mục">{getCategoryLabel(data)}</DetailField>
+                <DetailField label="Hàng chờ">{QUEUES[resolveReportQueue(data, routingRules)]?.label || data.queue || '—'}</DetailField>
+                <DetailField label="Ưu tiên"><PriorityBadge priority={resolveReportPriority(data, routingRules)} /></DetailField>
+              </dl>
+              {activeInlineAction === 'reclassify' && !closed && (
+                <form className="report-detail-inline-form" onSubmit={handleConfirmReclassify}>
+                  <label className="report-detail-control">
+                    Danh mục mới
+                    <select value={reclassifyCategory === data.category ? '' : reclassifyCategory} onChange={(event) => setReclassifyCategory(event.target.value)} required>
+                      <option value="">Chọn danh mục</option>
+                      {validCategoriesForRole.filter((category) => category.value !== data.category)
+                        .map((category) => <option key={category.value} value={category.value}>{category.label}</option>)}
+                    </select>
+                  </label>
+                  <label className="report-detail-control">
+                    Lý do phân loại lại (10–500 ký tự)
+                    <textarea value={reclassifyReason} onChange={(event) => setReclassifyReason(event.target.value)} rows={2} maxLength={500} required />
+                  </label>
+                  <InlineFormActions onCancel={cancelInline} disabled={!isReclassifyValid} busy={caseBusy} label="Lưu phân loại" />
+                </form>
               )}
+            </section>
 
-              {/* KHỐI 5: LỊCH SỬ SỰ KIỆN ĐỊNH TUYẾN & PHÂN CÔNG */}
-              <section className="ud-section">
-                <h3 style={{ marginBottom: 10 }}>Lịch sử sự kiện ({events.length})</h3>
-                {events.length === 0 ? (
-                  <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)' }}>
-                    Chưa có lịch sử sự kiện định tuyến hoặc phân công.
-                  </p>
-                ) : (
-                  <div
-                    style={{
-                      background: '#fafbf9',
-                      border: '1px solid var(--line)',
-                      borderRadius: 8,
-                      padding: '2px 16px',
-                    }}
-                  >
-                    {events.map((ev, idx) => {
-                      const logMsg = getEventLogMessage(ev, mergedUserMap)
-                      const timeStr = formatDateTime(ev.created_at || ev.createdAt)
-                      const isLast = idx === events.length - 1
+          </div>
 
-                      return (
-                        <div
-                          key={ev.id || idx}
-                          style={{
-                            padding: '11px 0',
-                            borderBottom: isLast ? 'none' : '1px solid var(--line)',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 4,
-                          }}
-                        >
-                          <div
-                            style={{
-                              display: 'flex',
-                              alignItems: 'baseline',
-                              justifyContent: 'space-between',
-                              gap: 16,
-                              flexWrap: 'wrap',
-                            }}
-                          >
-                            <span style={{ fontSize: 13, color: 'var(--ink)', lineHeight: 1.55 }}>
-                              {logMsg}
-                            </span>
-                            <span
-                              style={{
-                                fontSize: 12,
-                                color: 'var(--muted)',
-                                whiteSpace: 'nowrap',
-                                fontVariantNumeric: 'tabular-nums',
-                              }}
-                            >
-                              {timeStr}
-                            </span>
-                          </div>
-
-                          {(ev.reason || ev.note || ev.notes) && (
-                            <div style={{ fontSize: 12.5, color: 'var(--muted)', lineHeight: 1.5 }}>
-                              Ghi chú: {ev.reason || ev.note || ev.notes}
-                            </div>
-                          )}
-                        </div>
-                      )
-                    })}
+          <div className="report-detail-stack">
+            <section className="report-detail-card">
+              <div className="report-detail-section-head">
+                <h3>Admin phụ trách</h3>
+                {!closed && (
+                  <div className="report-detail-actions">
+                    {!data.assigned_to && <button type="button" className="btn" disabled={actionsUnavailable} onClick={handleClaim}>Nhận ca</button>}
+                    {data.assigned_to && data.assigned_to === data.viewer_id && (
+                      <button type="button" className="btn secondary" disabled={actionsUnavailable} onClick={handleUnassign}>Bỏ nhận</button>
+                    )}
+                    <button type="button" className="btn secondary" disabled={actionsUnavailable} onClick={handleToggleReassign}
+                      aria-expanded={activeInlineAction === 'reassign'}>
+                      {data.assigned_to ? 'Chuyển giao' : 'Phân công Admin'}
+                    </button>
                   </div>
                 )}
-              </section>
-
-              {/* KHỐI 7: PHÁN QUYẾT & PHẢN HỒI TỪ QUẢN TRỊ VIÊN */}
-              <form id="report-action-form" onSubmit={handleSubmit} className="ud-section">
-                <h3 style={{ margin: '0 0 12px', color: 'var(--forest)' }}>
-                  Xử lý & Phản hồi từ Quản trị viên
-                </h3>
-
-                <div style={{ marginBottom: 14 }}>
-                  <label
-                    style={{
-                      display: 'block',
-                      fontSize: 12.5,
-                      fontWeight: 500,
-                      color: 'var(--muted)',
-                      marginBottom: 8,
-                    }}
-                  >
-                    Trạng thái khiếu nại
+              </div>
+              <p className="report-detail-assignee">{data.assigned_to ? assigneeName : 'Chưa có người phụ trách'}</p>
+              {isClinicalScope && !closed && (
+                <p className="report-detail-owner-note">
+                  Dược sĩ thẩm định nội dung chuyên môn. Admin phụ trách theo dõi ca, phản hồi người gửi và chốt phương án sau thẩm định.
+                </p>
+              )}
+              {activeInlineAction === 'reassign' && !closed && (
+                <form className="report-detail-inline-form" onSubmit={handleConfirmReassign}>
+                  <label className="report-detail-control">
+                    Admin nhận ca
+                    <select value={selectedAdminId} onChange={(event) => setSelectedAdminId(event.target.value)} required disabled={loadingAdmins || caseBusy}>
+                      <option value="">{loadingAdmins ? 'Đang tải danh sách…' : 'Chọn Admin'}</option>
+                      {effectiveAdmins.map((admin) => {
+                        const id = admin.id || admin.user_id || admin._id
+                        return <option key={id} value={id}>{formatAdminLabel(admin)}</option>
+                      })}
+                    </select>
                   </label>
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    {[
-                      { key: 'OPEN', label: 'Mới tiếp nhận' },
-                      { key: 'IN_PROGRESS', label: 'Đang xử lý' },
-                      { key: 'RESOLVED', label: 'Đã giải quyết' },
-                    ].map((st) => (
-                      <button
-                        key={st.key}
-                        type="button"
-                        onClick={() => setNewStatus(st.key)}
-                        style={{
-                          padding: '6px 14px',
-                          borderRadius: 6,
-                          fontSize: 12.5,
-                          fontWeight: newStatus === st.key ? 600 : 400,
-                          border: `1px solid ${newStatus === st.key ? 'var(--forest)' : 'var(--line)'}`,
-                          backgroundColor: newStatus === st.key ? '#f4f8f4' : '#ffffff',
-                          color: newStatus === st.key ? 'var(--forest)' : 'var(--ink)',
-                          cursor: 'pointer',
-                          transition: 'all 0.15s ease',
-                        }}
-                      >
-                        {st.label}
+                  <InlineFormActions onCancel={cancelInline} disabled={!selectedAdminId || loadingAdmins} busy={caseBusy} label="Xác nhận phân công" />
+                </form>
+              )}
+            </section>
+
+            {(isClinicalScope || clinicalAssessment) && (
+              <section className="report-detail-card">
+                <div className="report-detail-section-head">
+                  <h3>Thẩm định chuyên môn</h3>
+                  {canAssignReviewer && (
+                    <div className="report-detail-actions">
+                      <button type="button" className="btn secondary" disabled={actionsUnavailable} onClick={handleToggleAssignReviewer}
+                        aria-expanded={activeInlineAction === 'assign_reviewer'}>
+                        {clinicalReviewerLabel ? 'Đổi dược sĩ' : 'Phân công dược sĩ'}
                       </button>
-                    ))}
-                  </div>
-                  {canRefund && (
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10, fontSize: 12.5 }}>
-                      <input type="checkbox" checked={refund} onChange={(e) => setRefund(e.target.checked)} />
-                      Hoàn tiền phiên tư vấn cho người khiếu nại (hoàn toàn bộ, không huỷ được)
-                    </label>
+                      {clinicalReviewerLabel && (
+                        <button type="button" className="btn secondary" disabled={actionsUnavailable} onClick={handleUnassignReviewer}>Gỡ phân công</button>
+                      )}
+                    </div>
                   )}
                 </div>
-
-                <div style={{ marginBottom: 12 }}>
-                  <label
-                    style={{
-                      display: 'block',
-                      fontSize: 12,
-                      fontWeight: 500,
-                      color: 'var(--muted)',
-                      marginBottom: 6,
-                    }}
-                  >
-                    Mẫu phản hồi nhanh
-                  </label>
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    {QUICK_TEMPLATES.map((tmpl) => (
-                      <button
-                        key={tmpl}
-                        type="button"
-                        onClick={() => handleApplyTemplate(tmpl)}
-                        style={{
-                          padding: '4px 10px',
-                          fontSize: 12,
-                          borderRadius: 4,
-                          border: '1px solid var(--line)',
-                          backgroundColor: '#f9fafb',
-                          color: 'var(--ink)',
-                          cursor: 'pointer',
-                          transition: 'background-color 0.15s',
-                        }}
-                      >
-                        + {tmpl}
-                      </button>
-                    ))}
+                {clinicalReviewerLabel ? (
+                  <dl className="report-detail-metadata">
+                    <DetailField label="Dược sĩ kiểm duyệt">
+                      {clinicalReviewerLabel}
+                      <span className="report-detail-muted">
+                        {clinicalComplete ? 'Đã thẩm định' : assessmentStatus === 'CLAIMED' ? 'Đang thẩm định' : 'Đã phân công'}
+                      </span>
+                    </DetailField>
+                    {clinicalAssessment?.created_at && (
+                      <DetailField label="Bắt đầu thẩm định">{formatDateTime(clinicalAssessment.created_at)}</DetailField>
+                    )}
+                  </dl>
+                ) : <p className="report-detail-muted">Chưa có dược sĩ thẩm định.</p>}
+                {hasReviewResult && (
+                  <div className="report-detail-review">
+                    <strong className={clinicalAssessment?.finding === 'UNSAFE' ? 'report-detail-danger' : ''}>{clinicalFinding || 'Đã có kết luận'}</strong>
+                    {clinicalAssessment?.rationale && <p className="report-detail-copy">{clinicalAssessment.rationale}</p>}
+                    {clinicalAssessment?.completed_at && (
+                      <p className="report-detail-muted">Hoàn thành {formatDateTime(clinicalAssessment.completed_at)}</p>
+                    )}
+                    {clinicalAssessment?.locked_at && (
+                      <p className="report-detail-muted">Đã khóa {formatDateTime(clinicalAssessment.locked_at)}</p>
+                    )}
                   </div>
-                </div>
-
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-                    <label
-                      htmlFor="admin-notes-textarea"
-                      style={{
-                        fontSize: 12.5,
-                        fontWeight: 500,
-                        color: 'var(--ink)',
-                      }}
-                    >
-                      Nội dung ghi chú & phản hồi
+                )}
+                {clinicalAssessment?.request_info_notes && (
+                  <div className="report-detail-review"><strong>Yêu cầu bổ sung thông tin</strong><p className="report-detail-copy">{clinicalAssessment.request_info_notes}</p></div>
+                )}
+                {canAssignReviewer && activeInlineAction === 'assign_reviewer' && (
+                  <form className="report-detail-inline-form" onSubmit={handleConfirmAssignReviewer}>
+                    <label className="report-detail-control">
+                      Dược sĩ kiểm duyệt
+                      <select value={selectedReviewerId} onChange={(event) => setSelectedReviewerId(event.target.value)}
+                        required disabled={loadingReviewers || caseBusy}>
+                        <option value="">{loadingReviewers ? 'Đang tải danh sách…' : 'Chọn dược sĩ'}</option>
+                        {reviewerCandidates.map((reviewer) => {
+                          const id = reviewerOptionId(reviewer)
+                          const hasConflict = [id, reviewer.id, reviewer.users?.id].some((value) => conflictIds.has(String(value)))
+                          return (
+                            <option key={id} value={id} disabled={hasConflict}>
+                              {formatReviewerOptionLabel(reviewer)}{hasConflict ? ' · Có xung đột lợi ích' : ''}
+                            </option>
+                          )
+                        })}
+                      </select>
                     </label>
-                    <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                      {adminNotes.length} / 2000 ký tự
-                    </span>
-                  </div>
-                  <textarea
-                    id="admin-notes-textarea"
-                    rows={4}
-                    maxLength={2000}
-                    value={adminNotes}
-                    onChange={(e) => setAdminNotes(e.target.value)}
-                    placeholder="Nhập kết quả xử lý, kết luận hoặc phản hồi cho người khiếu nại..."
-                    style={{
-                      width: '100%',
-                      padding: '10px 12px',
-                      borderRadius: 6,
-                      border: '1px solid var(--line)',
-                      fontSize: 13,
-                      lineHeight: 1.5,
-                      resize: 'vertical',
-                      boxSizing: 'border-box',
-                      outline: 'none',
-                      fontFamily: 'inherit',
-                    }}
-                  />
-                </div>
-              </form>
-            </div>
-          )}
-
-          {/* ════ TAB 2: BẰNG CHỨNG ĐÍNH KÈM ════ */}
-          {activeTab === 'evidence' && (
-            <section className="ud-section">
-              <h3 style={{ margin: '0 0 12px' }}>
-                Danh sách tin nhắn đính kèm ({attachments.length})
-              </h3>
-
-              {attachments.length === 0 ? (
-                <div
-                  style={{
-                    padding: '36px 16px',
-                    textAlign: 'center',
-                    color: 'var(--muted)',
-                    fontSize: 13,
-                    border: '1px dashed var(--line)',
-                    borderRadius: 6,
-                  }}
-                >
-                  Không có tin nhắn đính kèm trong khiếu nại này.
-                </div>
-              ) : (
-                <div
-                  style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 10,
-                    maxHeight: 400,
-                    overflowY: 'auto',
-                    paddingRight: 4,
-                  }}
-                >
-                  {attachments.map((msg, idx) => {
-                    const isUser =
-                      msg.sender_type === 'USER' ||
-                      msg.sender_type === 'PATIENT' ||
-                      msg.from === 'user' ||
-                      msg.is_user
-                    const senderName =
-                      msg.sender_name || (isUser ? reporter.fullName : pharmacistName || 'Dược sĩ')
-                    const senderRoleName = isUser ? reporter.role : 'Dược sĩ phụ trách'
-                    const sendTime = msg.sent_at || msg.created_at || msg.time
-                    const content = msg.content || msg.message || msg.text || ''
-
-                    return (
-                      <div
-                        key={msg.id || idx}
-                        style={{
-                          padding: '12px 15px',
-                          borderRadius: 6,
-                          backgroundColor: isUser ? '#fbfcfb' : '#ffffff',
-                          border: '1px solid var(--line)',
-                          borderLeft: `3px solid ${isUser ? '#3b82f6' : 'var(--forest)'}`,
-                        }}
-                      >
-                        <div
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            marginBottom: 6,
-                            fontSize: 12,
-                          }}
-                        >
-                          <strong style={{ color: 'var(--ink)' }}>
-                            {senderName}{' '}
-                            <span style={{ fontWeight: 400, color: 'var(--muted)' }}>
-                              · {senderRoleName}
-                            </span>
-                          </strong>
-                          <span style={{ color: 'var(--muted)', fontSize: 11.5 }}>
-                            {formatDateTime(sendTime)}
-                          </span>
-                        </div>
-                        <div
-                          style={{
-                            fontSize: 13,
-                            color: 'var(--ink)',
-                            lineHeight: 1.5,
-                            whiteSpace: 'pre-wrap',
-                          }}
-                        >
-                          {content}
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              )}
-            </section>
-          )}
-
-          {/* ════ TAB 3: GIAO DỊCH LIÊN QUAN ════ */}
-          {activeTab === 'payments' && (
-            <section className="ud-section">
-              <h3 style={{ margin: '0 0 12px' }}>
-                Giao dịch thanh toán liên quan ({payments.length})
-              </h3>
-
-              {payments.length === 0 ? (
-                <div
-                  style={{
-                    padding: '36px 16px',
-                    textAlign: 'center',
-                    color: 'var(--muted)',
-                    fontSize: 13,
-                    border: '1px dashed var(--line)',
-                    borderRadius: 6,
-                  }}
-                >
-                  Không có giao dịch thanh toán liên quan cho khiếu nại này.
-                </div>
-              ) : (
-                <div
-                  className="table-wrap"
-                  style={{
-                    overflowX: 'auto',
-                    border: '1px solid var(--line)',
-                    borderRadius: 6,
-                  }}
-                >
-                  <table style={{ width: '100%', fontSize: 12.5, margin: 0 }}>
-                    <thead>
-                      <tr>
-                        <th style={{ padding: '8px 12px' }}>MÃ GIAO DỊCH</th>
-                        <th style={{ padding: '8px 12px' }}>SỐ TIỀN</th>
-                        <th style={{ padding: '8px 12px' }}>CỔNG THANH TOÁN</th>
-                        <th style={{ padding: '8px 12px' }}>TRẠNG THÁI</th>
-                        <th style={{ padding: '8px 12px' }}>THỜI GIAN</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {payments.map((p, idx) => {
-                        const pRef = p.reference || p.code || p.id || `GD-${idx + 1}`
-                        const amount = p.amount_vnd ?? p.amount ?? 0
-                        const gateway = p.gateway || p.payment_method || 'VNPAY'
-                        const status = p.status || 'PAID'
-                        const isPaid = status === 'PAID' || status === 'SUCCESS'
-
-                        return (
-                          <tr key={p.id || idx}>
-                            <td style={{ padding: '9px 12px', fontWeight: 600 }}>
-                              {pRef}
-                            </td>
-                            <td
-                              style={{
-                                padding: '9px 12px',
-                                fontWeight: 600,
-                                color: 'var(--forest)',
-                              }}
-                            >
-                              {formatVnd(amount)}
-                            </td>
-                            <td style={{ padding: '9px 12px' }}>{gateway}</td>
-                            <td style={{ padding: '9px 12px' }}>
-                              <span className={`ud-state ${isPaid ? 'positive' : 'warn'}`}>
-                                {isPaid ? 'Thành công' : 'Đang xử lý'}
-                              </span>
-                            </td>
-                            <td style={{ padding: '9px 12px', color: 'var(--muted)' }}>
-                              {formatDateTime(p.created_at || p.payment_time)}
-                            </td>
-                          </tr>
-                        )
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </section>
-          )}
-        </div>
-
-        {/* ── 4. MODAL FOOTER ── */}
-        <footer
-          style={{
-            padding: '14px 20px',
-            borderTop: '1px solid var(--line)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            background: '#fff',
-          }}
-        >
-          <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-            {activeTab !== 'general' && (
-              <button
-                type="button"
-                onClick={() => setActiveTab('general')}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  padding: 0,
-                  color: 'var(--forest)',
-                  fontSize: 12,
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
-              >
-                ← Quay lại Hồ sơ & Xử lý
-              </button>
+                    {!loadingReviewers && reviewerCandidates.length === 0 && <p className="report-detail-muted">Chưa có dược sĩ kiểm duyệt khả dụng.</p>}
+                    <InlineFormActions onCancel={cancelInline} disabled={!selectedReviewerId || loadingReviewers || !reviewerCandidates.length}
+                      busy={caseBusy} label="Xác nhận phân công" />
+                  </form>
+                )}
+              </section>
             )}
-          </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <button
-              type="button"
-              className="btn secondary"
-              onClick={onClose}
-              disabled={submitting}
-              style={{ padding: '7px 16px', fontSize: 13 }}
-            >
-              Đóng
-            </button>
-
-            <button
-              type="button"
-              className="btn"
-              onClick={handleSubmit}
-              disabled={submitting}
-              style={{
-                padding: '7px 20px',
-                fontSize: 13,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-              }}
-            >
-              {submitting ? (
+            <section className="report-detail-card">
+              <h3>{closed ? 'Kết quả xử lý' : 'Kết luận và phản hồi'}</h3>
+              {closed ? (
                 <>
-                  <Loader2 style={{ width: 14, height: 14, animation: 'spin 1s linear infinite' }} />
-                  <span>Đang lưu...</span>
+                  {data.decision_at && <p className="report-detail-muted">{[decisionActor, formatDateTime(data.decision_at)].filter(Boolean).join(' · ')}</p>}
+                  <p className="report-detail-copy">{decisionNotes || 'Chưa có nội dung phản hồi.'}</p>
                 </>
+              ) : ownerBlocked ? (
+                <p className="report-detail-notice" role="status">{ownerBlocked}</p>
               ) : (
-                <span>Cập nhật & Phản hồi</span>
+                <form className="report-detail-form" onSubmit={handleSubmit}>
+                  <label className="report-detail-control">
+                    Trạng thái sau khi lưu
+                    <select value={newStatus} onChange={(event) => setNewStatus(event.target.value)} disabled={caseBusy}>
+                      {Object.entries(STATUSES).map(([status, config]) => <option key={status} value={status}>{config.label}</option>)}
+                    </select>
+                  </label>
+                  {newStatus === 'RESOLVED' && isClinicalScope && !clinicalComplete && (
+                    <p className="report-detail-notice" role="status">Đang chờ dược sĩ hoàn tất thẩm định.</p>
+                  )}
+                  {canRefund && (
+                    <label className="report-detail-checkbox">
+                      <input type="checkbox" checked={refund} onChange={(event) => setRefund(event.target.checked)} disabled={caseBusy} />
+                      Hoàn toàn bộ {data.order_id ? 'tiền đơn thuốc' : 'phí tư vấn'} ({formatVnd(refundablePayment.amount)})
+                    </label>
+                  )}
+                  <label className="report-detail-control">
+                    <span className="report-detail-field-heading">Nội dung phản hồi <span>{adminNotes.length}/2000</span></span>
+                    <textarea rows={4} maxLength={2000} value={adminNotes} onChange={(event) => setAdminNotes(event.target.value)}
+                      placeholder={newStatus === 'RESOLVED' ? 'Nhập kết luận để chốt khiếu nại' : 'Nhập phản hồi cho người gửi'}
+                      disabled={caseBusy} required={newStatus === 'RESOLVED'} />
+                  </label>
+                  <details className="report-detail-templates">
+                    <summary>Mẫu phản hồi</summary>
+                    <div className="report-detail-actions">
+                      {QUICK_TEMPLATES.map((template) => (
+                        <button type="button" key={template} className="btn secondary" disabled={caseBusy} onClick={() => handleApplyTemplate(template)}>{template}</button>
+                      ))}
+                    </div>
+                  </details>
+                  <div className="report-detail-form-footer">
+                    <button type="submit" className="btn" disabled={caseBusy || Boolean(decisionBlocked)}>
+                      {submitting ? 'Đang lưu…' : newStatus === 'RESOLVED' ? 'Chốt kết quả' : 'Lưu phản hồi'}
+                    </button>
+                  </div>
+                </form>
               )}
-            </button>
+            </section>
           </div>
-        </footer>
-      </div>
-    </div>
+        </div>
+      </section>
+
+      <section role="tabpanel" tabIndex={0} id={`${tabsId}-panel-evidence`} aria-labelledby={`${tabsId}-tab-evidence`} hidden={activeTab !== 'evidence'}>
+        {!loadingDetail && !loadFailed && !attachments.length && (
+          <p className="report-detail-empty">Khiếu nại này chưa có tin nhắn đính kèm.</p>
+        )}
+        {attachments.length > 0 && (
+          <ol className="report-detail-evidence" aria-label="Tin nhắn đính kèm">
+            {attachments.map((message, index) => {
+              const senderKind = String(message.sender_type || message.sender_role || message.from || '').toUpperCase()
+              const fromUser = ['USER', 'PATIENT', 'CUSTOMER'].includes(senderKind) || message.is_user
+              const sender = message.sender_name || (fromUser ? reporter.fullName : pharmacistName || 'Dược sĩ')
+              const sentAt = message.sent_at || message.created_at || message.time
+              return (
+                <li className={`report-detail-card report-detail-evidence-item ${fromUser ? 'from-user' : ''}`} key={message.id || index}>
+                  <div className="report-detail-event-head">
+                    <strong>{sender}</strong>
+                    {sentAt && <time dateTime={sentAt}>{formatDateTime(sentAt)}</time>}
+                  </div>
+                  <p className="report-detail-copy">{message.content || message.message || message.text || 'Tin nhắn không có nội dung văn bản.'}</p>
+                </li>
+              )
+            })}
+          </ol>
+        )}
+      </section>
+
+      <section role="tabpanel" tabIndex={0} id={`${tabsId}-panel-payments`} aria-labelledby={`${tabsId}-tab-payments`} hidden={activeTab !== 'payments'}>
+        {!loadingDetail && !loadFailed && !payments.length && <p className="report-detail-empty">Khiếu nại này chưa có giao dịch liên quan.</p>}
+        {payments.length > 0 && (
+          <div className="report-detail-table" role="region" aria-label="Giao dịch liên quan" tabIndex={0}>
+            <table>
+              <thead><tr>{['Mã giao dịch', 'Số tiền', 'Cổng thanh toán', 'Trạng thái', 'Thời gian'].map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
+              <tbody>
+                {payments.map((payment, index) => (
+                  <tr key={payment.id || index}>
+                    <td><strong>{payment.reference || payment.code || payment.id || '—'}</strong></td>
+                    <td>{formatVnd(payment.amount_vnd ?? payment.amount)}</td>
+                    <td>{payment.gateway || payment.payment_method || '—'}</td>
+                    <td>
+                      <StatusDot value={payment.status} />
+                      {payment.refund_escalated_at && payment.status === 'REFUND_PENDING' && <div className="report-detail-danger">Hoàn tiền lỗi</div>}
+                    </td>
+                    <td>{formatDateTime(payment.created_at || payment.payment_time)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section role="tabpanel" tabIndex={0} id={`${tabsId}-panel-history`} aria-labelledby={`${tabsId}-tab-history`} hidden={activeTab !== 'history'}>
+        {!loadingDetail && !loadFailed && !events.length && !data.decision_at && <p className="report-detail-empty">Chưa có hoạt động xử lý.</p>}
+        {(events.length > 0 || data.decision_at) && (
+          <ol className="report-detail-history" aria-label="Lịch sử xử lý">
+            {data.decision_at && (
+              <li>
+                <div className="report-detail-event-head">
+                  <strong><CheckCircle2 aria-hidden="true" /> {decisionActor ? `${decisionActor} đã chốt khiếu nại` : 'Đã chốt khiếu nại'}</strong>
+                  <time dateTime={data.decision_at}>{formatDateTime(data.decision_at)}</time>
+                </div>
+              </li>
+            )}
+            {events.map((event, index) => {
+              const createdAt = event.created_at || event.createdAt
+              const note = event.reason || event.note || event.notes
+              return (
+                <li key={event.id || index}>
+                  <div className="report-detail-event-head">
+                    <strong>{getEventLogMessage(event, mergedUserMap)}</strong>
+                    {createdAt && <time dateTime={createdAt}>{formatDateTime(createdAt)}</time>}
+                  </div>
+                  {note && <p className="report-detail-copy report-detail-muted">{note}</p>}
+                </li>
+              )
+            })}
+          </ol>
+        )}
+      </section>
+    </PharmacyDialog>
   )
 }
