@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import {
   activatePharmacist,
+  getPharmacistApplication,
   getPharmacistApplications,
   recheckPharmacistApplication,
   reviewPharmacistApplication,
@@ -28,7 +29,8 @@ import {
 export default function PharmacistApproval() {
   const toast = useToast()
   const location = useLocation()
-  const [targetOpenId] = useState(() => location.state?.openId || null)
+  const [applicationId] = useState(() => location.state?.applicationId || null)
+  const [targetOpenId] = useState(() => applicationId || location.state?.openId || null)
   const [allApps, setAllApps] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -96,7 +98,11 @@ export default function PharmacistApproval() {
     setError(null)
     try {
       const data = await getPharmacistApplications({ status: 'ALL' })
-      const list = Array.isArray(data) ? data : data?.content || []
+      let list = Array.isArray(data) ? data : data?.content || []
+      if (applicationId && !list.some((application) => application.id === applicationId)) {
+        const target = await getPharmacistApplication(applicationId)
+        list = [target, ...list]
+      }
       setAllApps(list)
       if (list.length > 0) {
         setSelected((prev) => {

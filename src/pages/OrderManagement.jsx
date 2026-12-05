@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { CircleAlert, Clock, CreditCard, ShoppingBag } from 'lucide-react'
 import { dateTime, vnd } from '../components/finance/finance'
 import { ErrorStrip, StatusDot } from '../components/finance/financeUi'
@@ -6,7 +7,7 @@ import {
   PAGE_SIZE, PharmacyDialog, PharmacyPageHeader, PharmacyRows, PharmacySummary, PharmacyTable, ViewButton,
 } from '../components/pharmacy/PharmacyUi'
 import { loadOrderSummary, loadPharmacyChoices, usePharmacyData } from '../components/pharmacy/usePharmacyData'
-import { getAdminOrder, getAdminOrders } from '../services/api'
+import { getAdminOrder, getAdminOrders, getAdminPrescriptions, retryOrderPayout, retryRefund } from '../services/api'
 
 const orderStatuses = {
   PENDING: ['Chờ tiếp nhận', 'warn'],
@@ -22,10 +23,13 @@ const transferOutcomes = {
   TRANSFERRED: 'Đã chuyển', CANCELLED: 'Đã hủy', DELIVERED: 'Đã giao',
 }
 const headings = ['Mã đơn', 'Người đặt', 'Nhà thuốc', 'Trạng thái', 'Tổng tiền', 'Ngày tạo', 'Thao tác']
-const initialFilters = { status: '', pharmacyId: '', from: '', to: '' }
+const initialFilters = { status: '', pharmacyId: '', from: '', to: '', source: '', attention: '' }
 const loadOrder = ({ id }) => getAdminOrder(id)
-const loadOrders = ({ status, pharmacyId, from, to, page }) =>
-  getAdminOrders({ status, pharmacyId, from, to, page, size: PAGE_SIZE })
+const loadOrders = ({ status, pharmacyId, from, to, page, source, attention }) =>
+  getAdminOrders({ status, pharmacyId, from, to, page, size: PAGE_SIZE, attention,
+    prescription: source ? source === 'prescription' : undefined })
+const loadPrescriptions = ({ status, page }) => getAdminPrescriptions({ status, page, size: PAGE_SIZE })
+const prescriptionStatuses = { WAITING: 'Chờ tiếp nhận', REVIEWING: 'Đang xem toa', REVIEWED: 'Đã xem toa' }
 const code = (order) => `DH${String(order.code).padStart(6, '0')}`
 const person = (user, id) => user?.full_name || id
 const money = (value) => value == null ? '—' : vnd(value)
@@ -61,14 +65,23 @@ export default function OrderManagement() {
   const [filters, setFilters] = useState(initialFilters)
   const [page, setPage] = useState(0)
   const [version, setVersion] = useState(0)
-  const [selected, setSelected] = useState(null)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const selected = searchParams.get('order')
+  const view = searchParams.get('view') === 'prescriptions' ? 'prescriptions' : 'orders'
+  const setView = (value) => setSearchParams(value === 'prescriptions' ? { view: value } : {})
+  const setSelected = (id) => setSearchParams((params) => {
+    const next = new URLSearchParams(params)
+    if (id) next.set('order', id)
+    else next.delete('order')
+    return next
+  })
   const dateErrorId = useId()
   const hasFilters = Object.values(filters).some(Boolean)
   const invalidDates = !!filters.from && !!filters.to && filters.from > filters.to
-  const result = usePharmacyData(loadOrders, { ...filters, page, version }, !invalidDates)
+  const result = usePharmacyData(loadOrders, { ...filters, page, version }, view === 'orders' && !invalidDates)
   const { pharmacyId, from, to } = filters
-  const summary = usePharmacyData(loadOrderSummary, { pharmacyId, from, to, version }, !invalidDates)
-  const choices = usePharmacyData(loadPharmacyChoices, { version })
+  const summary = usePharmacyData(loadOrderSummary, { pharmacyId, from, to, version }, view === 'orders' && !invalidDates)
+  const choices = usePharmacyData(loadPharmacyChoices, { version }, view === 'orders')
   const refresh = () => setVersion((value) => value + 1)
 
   function resetFilters() {
@@ -92,6 +105,11 @@ export default function OrderManagement() {
         onRefresh={refresh}
         loading={result.loading || summary.loading}
       />
+      <div className="pa-tabs" aria-label="Theo dõi mua thuốc">
+        <button type="button" className={`pa-tab ${view === 'orders' ? 'active' : ''}`} aria-pressed={view === 'orders'} onClick={() => setView('orders')}>Đơn mua thuốc</button>
+        <button type="button" className={`pa-tab ${view === 'prescriptions' ? 'active' : ''}`} aria-pressed={view === 'prescriptions'} onClick={() => setView('prescriptions')}>Yêu cầu mua theo toa</button>
+      </div>
+      {view === 'prescriptions' ? <PrescriptionQueue version={version} refresh={refresh} onOrder={setSelected} /> : <>
       <PharmacySummary label="Tổng quan đơn thuốc" cards={summaryCards} result={summary} onRetry={refresh} />
       <section className="panel pharmacy-list-panel pharmacy-orders">
         <div className="toolbar pharmacy-filters pharmacy-order-filters">
@@ -128,6 +146,19 @@ export default function OrderManagement() {
               aria-describedby={invalidDates ? dateErrorId : undefined}
             />
           </label>
+          <label className="pharmacy-field">
+            Nguồn đơn
+            <select value={filters.source} onChange={change('source')}>
+              <option value="">Tất cả</option><option value="prescription">Theo toa</option><option value="direct">Mua riêng</option>
+            </select>
+          </label>
+          <label className="pharmacy-field">
+            Cần theo dõi
+            <select value={filters.attention} onChange={change('attention')}>
+              <option value="">Tất cả</option><option value="SHIPPING">Đang giao quá 24 giờ</option>
+              <option value="UNFULFILLED">Không thể thực hiện</option><option value="PAYOUT">Chưa có tài khoản nhận</option>
+            </select>
+          </label>
           {hasFilters && <button type="button" className="btn secondary" onClick={resetFilters}>Xóa bộ lọc</button>}
         </div>
         {invalidDates && (
@@ -162,8 +193,39 @@ export default function OrderManagement() {
           </PharmacyTable>
         )}
       </section>
-      {selected && <OrderDetail id={selected} onClose={() => setSelected(null)} />}
+      </>}
+      {selected && <OrderDetail key={selected} id={selected} onClose={() => setSelected(null)} />}
     </>
+  )
+}
+
+function PrescriptionQueue({ version, refresh, onOrder }) {
+  const [status, setStatus] = useState('')
+  const [page, setPage] = useState(0)
+  const result = usePharmacyData(loadPrescriptions, { status, page, version })
+  return (
+    <section className="panel pharmacy-list-panel">
+      <div className="toolbar pharmacy-filters">
+        <label className="pharmacy-field">
+          Trạng thái toa
+          <select value={status} onChange={(event) => { setStatus(event.target.value); setPage(0) }}>
+            <option value="">Tất cả</option>
+            {Object.entries(prescriptionStatuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </label>
+      </div>
+      <PharmacyTable headings={['Mã yêu cầu', 'Người gửi', 'Dược sĩ', 'Trạng thái', 'Ngày gửi', 'Đơn thuốc']}
+        result={result} page={page} onPage={setPage} onRetry={refresh} unit="yêu cầu" emptyIcon={ShoppingBag}
+        emptyTitle="Không có yêu cầu mua theo toa phù hợp">
+        {result.data?.content?.map((request) => (
+          <tr key={request.id}>
+            <td title={request.id}>{request.id.slice(0, 8)}</td><td>{request.customer}</td><td>{request.pharmacist || '—'}</td>
+            <td>{prescriptionStatuses[request.status] || request.status}</td><td>{dateTime(request.created_at)}</td>
+            <td>{request.order_id ? <ViewButton label="Mở đơn thuốc" onClick={() => onOrder(request.order_id)} /> : 'Chưa tạo đơn'}</td>
+          </tr>
+        ))}
+      </PharmacyTable>
+    </section>
   )
 }
 
@@ -181,6 +243,23 @@ function OrderDetail({ id, onClose }) {
   const bodyRef = useRef(null)
   const { data: order, error, loading } = usePharmacyData(loadOrder, { id, version })
   const payout = order?.payout
+  const [action, setAction] = useState('')
+  const [actionError, setActionError] = useState('')
+  const [actionMessage, setActionMessage] = useState('')
+  const run = async (key, operation, message) => {
+    setAction(key)
+    setActionError('')
+    setActionMessage('')
+    try {
+      await operation()
+      setActionMessage(message)
+      setVersion((value) => value + 1)
+    } catch (error) {
+      setActionError(error.message || 'Không thực hiện được thao tác.')
+    } finally {
+      setAction('')
+    }
+  }
 
   function selectTab(tab) {
     setActiveTab(tab)
@@ -276,6 +355,12 @@ function OrderDetail({ id, onClose }) {
                 order.session_id && ['Mã phiên', order.session_id],
                 order.prescription_id && ['Mã toa', order.prescription_id], ['ID đơn', order.id],
               ]} />
+              {order.reports?.length > 0 && (
+                <PharmacyRows rows={order.reports.map((report) => [
+                  `Khiếu nại ${report.reference || ''}`,
+                  <Link key={report.id} to="/tickets" state={{ openId: report.id }}>Mở khiếu nại</Link>,
+                ])} />
+              )}
             </section>
           </div>
           <div {...panelProps('items')}>
@@ -306,6 +391,8 @@ function OrderDetail({ id, onClose }) {
           <div {...panelProps('payment')}>
             <section className="pharmacy-section">
               <h3>Thanh toán</h3>
+              {actionError && <p role="alert" className="field-error-msg">{actionError}</p>}
+              {actionMessage && <p role="status">{actionMessage}</p>}
               {order.payments?.length ? order.payments.map((payment) => (
                 <PharmacyRows key={payment.id} rows={[
                   ['Mã giao dịch', payment.reference || payment.id], ['Cổng', payment.gateway],
@@ -314,6 +401,15 @@ function OrderDetail({ id, onClose }) {
                   ['Mã tại cổng', payment.gateway_txn_id], ['Lý do lỗi', payment.failure_reason],
                   ['Khởi tạo', dateTime(payment.created_at)], ['Đã trả', dateTime(payment.paid_at)],
                   ['Đối soát', dateTime(payment.settled_at)],
+                  payment.refund_reason && ['Lý do hoàn', payment.refund_reason],
+                  payment.refund_failure && ['Lỗi hoàn tiền', payment.refund_failure],
+                  payment.refunded_at && ['Đã hoàn', dateTime(payment.refunded_at)],
+                  payment.refund_gateway_ref && ['Mã hoàn tiền', payment.refund_gateway_ref],
+                  payment.status === 'REFUND_PENDING' && payment.refund_escalated_at && ['Thao tác',
+                    <button type="button" className="btn secondary" disabled={Boolean(action)}
+                      onClick={() => run(payment.id, () => retryRefund(payment.id), 'Đã đưa khoản hoàn tiền vào hàng chờ.')}>
+                      {action === payment.id ? 'Đang gửi…' : 'Thử lại hoàn tiền'}
+                    </button>],
                 ]} />
               )) : <p className="muted">Chưa có giao dịch thanh toán.</p>}
             </section>
@@ -323,9 +419,17 @@ function OrderDetail({ id, onClose }) {
                 ['Giá trị thanh toán', money(payout.gross_vnd)],
                 ['Tỷ lệ hoa hồng', new Intl.NumberFormat('vi-VN', { style: 'percent', maximumFractionDigits: 2 }).format(payout.commission_rate)],
                 ['Hoa hồng', money(payout.commission_vnd)], ['Chi trả ròng', money(payout.net_vnd)],
-                ['Trạng thái', payout.status === 'NO_ACCOUNT' ? 'Chưa có tài khoản nhận' : <StatusDot value={payout.status} payout />],
+                ['Trạng thái', payout.reversal ? 'Đã ghi nhận điều chỉnh' : payout.status === 'NO_ACCOUNT' ? 'Chưa có tài khoản nhận' : 'Đã ghi nhận (mô phỏng)'],
                 ['Ngân hàng', payout.bank_name], ['Số tài khoản', payout.account_last4 && `•••• ${payout.account_last4}`],
                 ['Mã chi trả', payout.transfer_ref], ['Ngày ghi nhận', dateTime(payout.created_at)],
+                payout.reversal && ['Điều chỉnh hoa hồng', money(-payout.commission_vnd)],
+                payout.reversal && ['Điều chỉnh khoản phải trả', money(-payout.net_vnd)],
+                !payout.reversal && payout.status === 'NO_ACCOUNT'
+                  && order.payments?.some((payment) => payment.id === payout.payment_id && payment.status === 'PAID')
+                  && ['Thao tác', <button type="button" className="btn secondary" disabled={Boolean(action)}
+                    onClick={() => run('payout', () => retryOrderPayout(order.id), 'Đã ghi nhận chi trả mô phỏng.')}>
+                    {action === 'payout' ? 'Đang ghi nhận…' : 'Thử lại chi trả mô phỏng'}
+                  </button>],
               ]} /> : <p className="muted">Chưa ghi nhận hoa hồng hoặc chi trả.</p>}
             </section>
           </div>

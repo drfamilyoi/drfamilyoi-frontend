@@ -15,12 +15,13 @@ export default function Sidebar({
   user,
   onLogout,
   navGroups,
+  onNavigate,
 }) {
   const userEmail = user?.email || 'admin@drfamilyoi.vn'
   const userInitials = userEmail.slice(0, 2).toUpperCase()
 
   return (
-    <aside className="sidebar" aria-label="Thanh điều hướng chính">
+    <aside id="admin-sidebar" className="sidebar" aria-label="Thanh điều hướng chính">
       {/* Brand logo & toggle */}
       <div className="sidebar-head">
         <div className="sidebar-brand">
@@ -50,7 +51,7 @@ export default function Sidebar({
           <div className="nav-group" key={group}>
             <label>{group}</label>
             {items.map(([to, label, Icon]) => (
-              <NavLink to={to} key={to} title={label}>
+              <NavLink onClick={onNavigate} to={to} key={to} title={label}>
                 <Icon aria-hidden="true" />
                 <span>{label}</span>
               </NavLink>
@@ -76,7 +77,7 @@ export default function Sidebar({
             <LogOut aria-hidden="true" />
           </button>
         </div>
-        <p>DrFamilyOi v1.0 · Admin Console</p>
+        <p>DrFamilyOi 1.0</p>
       </footer>
     </aside>
   )

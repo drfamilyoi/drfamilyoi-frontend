@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { ChevronRight, CreditCard, FileText, RefreshCcw, Search, Stethoscope } from 'lucide-react'
 import {
   getConsultationPayments,
   getInvoices,
+  getOrderPayments,
   getPatients,
   getPayments,
   getPharmacists,
@@ -13,11 +15,14 @@ import PaymentStats from '../components/finance/PaymentStats'
 import PaymentDetailModal from '../components/finance/PaymentDetailModal'
 import { dateTime, GATEWAYS, PACKAGES, vnd } from '../components/finance/finance'
 import { useToast } from '../hooks/useToast'
+import ConsultationOperations from './ConsultationOperations'
 
 const PAGE_SIZE = 20
 const TABS = [
   ['subscriptions', 'Thanh toán gói'],
   ['consultations', 'Tư vấn'],
+  ['orders', 'Mua thuốc'],
+  ['sessions', 'Phiên tư vấn'],
   ['invoices', 'Hoá đơn'],
 ]
 const PAYMENT_STATUSES = ['PAID', 'PENDING', 'FAILED', 'CANCELLED']
@@ -35,7 +40,7 @@ export default function Payments() {
       <header className="page-header">
         <div>
           <h1>Thanh toán</h1>
-          <p>Quản lý giao dịch mua gói của người dùng, thanh toán phiên tư vấn và hoá đơn đã xuất.</p>
+          <p>Theo dõi thanh toán mua gói, tư vấn và đơn thuốc.</p>
         </div>
         <div className="header-actions">
           <div className="pa-tabs" role="tablist" aria-label="Loại thanh toán">
@@ -64,7 +69,9 @@ export default function Payments() {
       </header>
 
       {tab === 'subscriptions' && <SubscriptionPayments reload={reload} />}
-      {tab === 'consultations' && <ConsultationPayments reload={reload} />}
+      {tab === 'consultations' && <TransactionPayments key="consultation" reload={reload} />}
+      {tab === 'orders' && <TransactionPayments key="order" reload={reload} order />}
+      {tab === 'sessions' && <ConsultationOperations reload={reload} />}
       {tab === 'invoices' && <Invoices reload={reload} />}
     </>
   )
@@ -325,7 +332,7 @@ const CHANNEL = { CHAT: 'Chat', VOICE: 'Gọi thoại', VIDEO: 'Gọi video' }
  * Thanh toán tư vấn trả trước (082, DFOI-328 mục 2–3). PAID = tiền đang giữ tới khi phiên chốt.
  * "Chỉ hoàn tiền lỗi" = hoàn tiền tự động đã thử hết lượt (`refund_escalated_at`); Admin thử lại ở drawer.
  */
-function ConsultationPayments({ reload }) {
+function TransactionPayments({ reload, order = false }) {
   const toast = useToast()
   const [status, setStatus] = useState('')
   const [escalated, setEscalated] = useState(false)
@@ -337,7 +344,7 @@ function ConsultationPayments({ reload }) {
   const patientAvatars = useAvatars(getPatients, patientId, patientAvatar, reload)
   const pharmAvatars = useAvatars(getPharmacists, pharmacistId, pharmacistAvatar, reload)
   const { data, error, loading } = usePage(
-    getConsultationPayments,
+    order ? getOrderPayments : getConsultationPayments,
     { status, escalated: escalated || '', page, size: PAGE_SIZE },
     `${reload}.${retry}`
   )
@@ -404,7 +411,7 @@ function ConsultationPayments({ reload }) {
               <tr>
                 <th style={{ width: '15%' }}>MÃ GIAO DỊCH</th>
                 <th style={{ width: '24%' }}>BỆNH NHÂN</th>
-                <th style={{ width: '24%' }}>DƯỢC SĨ</th>
+                <th style={{ width: '24%' }}>{order ? 'ĐƠN THUỐC' : 'DƯỢC SĨ'}</th>
                 <th style={{ width: '13%' }}>SỐ TIỀN</th>
                 <th style={{ width: '14%' }}>THỜI GIAN</th>
                 <th style={{ width: '10%' }}>TRẠNG THÁI</th>
@@ -412,12 +419,12 @@ function ConsultationPayments({ reload }) {
             </thead>
             <tbody>
               {loading ? (
-                <LoadingRow colSpan={6} text="Đang tải thanh toán tư vấn…" />
+                <LoadingRow colSpan={6} text="Đang tải giao dịch…" />
               ) : rows.length === 0 ? (
                 <EmptyRow
                   colSpan={6}
                   icon={Stethoscope}
-                  title={error ? 'Không tải được thanh toán' : 'Không có thanh toán tư vấn phù hợp'}
+                  title={error ? 'Không tải được thanh toán' : 'Không có giao dịch phù hợp'}
                   text={escalated && !error ? 'Không có khoản hoàn tiền nào chờ xử lý tay.' : null}
                 />
               ) : (
@@ -434,19 +441,16 @@ function ConsultationPayments({ reload }) {
                       />
                     </td>
                     <td>
-                      <Person
-                        name={p.pharmacist?.full_name}
-                        sub={p.pharmacist?.email}
-                        avatar={pharmAvatars[p.pharmacist?.id]}
-                        prefix="DS. "
-                      />
+                      {order
+                        ? p.order_id && <Link to={`/orders?order=${p.order_id}`} onClick={(event) => event.stopPropagation()}>Mở đơn</Link>
+                        : <Person name={p.pharmacist?.full_name} sub={p.pharmacist?.email} avatar={pharmAvatars[p.pharmacist?.id]} prefix="DS. " />}
                     </td>
                     <td className="ut-cell-text" style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
                       {vnd(p.amount)}
                     </td>
                     <td className="ut-cell-muted">{dateTime(p.created_at)}</td>
                     <td>
-                      {p.status === 'PAID' ? <span className="ut-state warn">Đang giữ</span> : <StatusDot value={p.status} />}
+                      {p.status === 'PAID' ? <span className="ut-state warn">{order ? 'Đã thanh toán' : 'Đang giữ'}</span> : <StatusDot value={p.status} />}
                       {p.refund_escalated_at && <small className="block red-text">Hoàn tiền lỗi</small>}
                     </td>
                   </tr>
@@ -462,7 +466,7 @@ function ConsultationPayments({ reload }) {
 
       {selected && (
         <Drawer
-          kicker="THANH TOÁN TƯ VẤN"
+          kicker={order ? 'THANH TOÁN ĐƠN THUỐC' : 'THANH TOÁN TƯ VẤN'}
           title={`#${selected.reference}`}
           onClose={() => !busy && setSelected(null)}
           actions={
@@ -481,11 +485,12 @@ function ConsultationPayments({ reload }) {
               ['Số tiền', vnd(selected.amount)],
               ['Cổng', GATEWAYS[selected.gateway] || selected.gateway],
               ['Mã cổng', selected.gateway_txn_id],
-              ['Trạng thái', CONSULT_STATUS[selected.status] || selected.status],
+              ['Trạng thái', order && selected.status === 'PAID' ? 'Đã thanh toán' : CONSULT_STATUS[selected.status] || selected.status],
               ['Tạo lúc', dateTime(selected.created_at)],
               selected.paid_at ? ['Thanh toán lúc', dateTime(selected.paid_at)] : null,
               selected.settled_at ? ['Chốt lúc', dateTime(selected.settled_at)] : null,
               selected.session_id ? ['Phiên', selected.session_id] : null,
+              selected.order_id ? ['Đơn thuốc', <Link key="order" to={`/orders?order=${selected.order_id}`}>Mở đơn thuốc</Link>] : null,
               selected.booking_id ? ['Lịch hẹn', selected.booking_id] : null,
               selected.refund_reason ? ['Lý do hoàn', selected.refund_reason] : null,
               selected.refund_attempts ? ['Số lần thử hoàn', `${selected.refund_attempts} lần`] : null,

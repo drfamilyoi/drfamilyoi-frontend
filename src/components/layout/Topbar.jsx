@@ -1,13 +1,14 @@
 import { BellRing, Menu, Search } from 'lucide-react'
 
-function fmtCurrentDate() {
-  return new Date()
+function fmtCurrentDate(operations) {
+  const date = new Date()
     .toLocaleDateString('vi-VN', {
       day: '2-digit',
       month: '2-digit',
       year: 'numeric',
+      timeZone: 'Asia/Ho_Chi_Minh',
     })
-    .replace(/\//g, '.')
+  return operations ? date : date.replace(/\//g, '.')
 }
 
 /**
@@ -15,9 +16,10 @@ function fmtCurrentDate() {
  * Thanh tiêu đề trên cùng chứa breadcrumb thương hiệu, tìm kiếm nhanh và thông báo.
  */
 export default function Topbar({
-  parentGroup = 'TỔNG QUAN',
-  currentTitle = 'Dashboard',
+  parentGroup,
+  currentTitle = 'Tổng quan',
   onToggleSidebar,
+  mobileMenuOpen,
   unreadCount = 0,
 }) {
   return (
@@ -26,14 +28,20 @@ export default function Topbar({
         type="button"
         className="icon-btn mobile-menu"
         onClick={onToggleSidebar}
-        aria-label="Mở menu điều hướng"
+        aria-label={mobileMenuOpen ? 'Đóng menu điều hướng' : 'Mở menu điều hướng'}
+        aria-expanded={mobileMenuOpen}
+        aria-controls={mobileMenuOpen === undefined ? undefined : 'admin-sidebar'}
       >
         <Menu aria-hidden="true" />
       </button>
 
       <div className="crumb" aria-label="Đường dẫn trang">
-        <span>{parentGroup}</span>
-        <b aria-hidden="true">/</b>
+        {parentGroup && (
+          <>
+            <span>{parentGroup}</span>
+            <b aria-hidden="true">/</b>
+          </>
+        )}
         <strong>{currentTitle}</strong>
       </div>
 
@@ -57,7 +65,7 @@ export default function Topbar({
           {unreadCount > 0 && <i aria-hidden="true">{unreadCount}</i>}
         </button>
 
-        <span className="current-date">{fmtCurrentDate()}</span>
+        <span className="current-date">{fmtCurrentDate(mobileMenuOpen !== undefined)}</span>
       </div>
     </header>
   )

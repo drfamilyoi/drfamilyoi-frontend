@@ -52,7 +52,7 @@ import OrderManagement from './pages/OrderManagement'
 // ── Cấu hình danh mục điều hướng ────────────────────────────────
 const navGroups = [
   ['TỔNG QUAN', [
-    ['/dashboard', 'Dashboard', LayoutDashboard],
+    ['/dashboard', 'Tổng quan', LayoutDashboard],
   ]],
   ['CON NGƯỜI', [
     ['/users', 'Người dùng', UsersRound],
@@ -81,12 +81,14 @@ const navGroups = [
 // ── Shell Layout (Sidebar + Topbar + Content Area) ──────────────
 function Shell({ user, onLogout }) {
   const [collapsed, setCollapsed] = useState(false)
+  const [dashboardMenuOpen, setDashboardMenuOpen] = useState(false)
   const location = useLocation()
+  const onDashboard = location.pathname === '/dashboard'
   const navigate = useNavigate()
 
   // Tìm tab cha (parentGroup) và tab con (currentTitle) của trang hiện tại
   let parentGroup = 'TỔNG QUAN'
-  let currentTitle = 'Dashboard'
+  let currentTitle = 'Tổng quan'
   for (const [groupName, items] of navGroups) {
     const found = items.find((x) => x[0] === location.pathname)
     if (found) {
@@ -97,20 +99,33 @@ function Shell({ user, onLogout }) {
   }
 
   return (
-    <div className={`app ${collapsed ? 'collapsed' : ''}`}>
+    <div className={[
+      'app',
+      collapsed && 'collapsed',
+      onDashboard && 'dashboard-shell',
+      onDashboard && dashboardMenuOpen && 'dashboard-menu-open',
+    ].filter(Boolean).join(' ')}>
       <Sidebar
         collapsed={collapsed}
         setCollapsed={setCollapsed}
         user={user}
         onLogout={onLogout}
         navGroups={navGroups}
+        onNavigate={() => setDashboardMenuOpen(false)}
       />
+      {onDashboard && dashboardMenuOpen && (
+        <button className="dashboard-menu-backdrop" type="button"
+          aria-label="Đóng menu điều hướng" onClick={() => setDashboardMenuOpen(false)} />
+      )}
 
       <section className="workspace">
         <Topbar
-          parentGroup={parentGroup}
+          parentGroup={onDashboard ? undefined : parentGroup}
           currentTitle={currentTitle}
-          onToggleSidebar={() => setCollapsed((v) => !v)}
+          onToggleSidebar={onDashboard
+            ? () => setDashboardMenuOpen((open) => !open)
+            : () => setCollapsed((value) => !value)}
+          mobileMenuOpen={onDashboard ? dashboardMenuOpen : undefined}
         />
 
         <main className="content">

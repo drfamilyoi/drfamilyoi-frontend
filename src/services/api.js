@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { supabase } from './supabase'
+import { validateOperationsPeriod } from '../components/dashboard/operationsPeriod'
 
 /**
  * Axios base instance
@@ -190,6 +191,17 @@ export const getDashboardRevenue = (params = {}) => {
   return api.get('/admin/dashboard/revenue', { params: cleanParams })
 }
 
+export const getOperationsSnapshot = (_params, signal) =>
+  api.get('/admin/dashboard/operations', { signal })
+export const getOperationsSessions = (params, signal) =>
+  api.get('/admin/dashboard/operations/sessions', { params, signal }).then((data) => validateOperationsPeriod(data, params))
+export const getOperationsRevenue = (params, signal) =>
+  api.get('/admin/dashboard/operations/revenue', { params, signal }).then((data) => validateOperationsPeriod(data, params))
+export const getOperationsConsultationTypes = (params, signal) =>
+  api.get('/admin/dashboard/operations/consultation-types', { params, signal })
+export const getOperationsAttention = (params, signal) =>
+  api.get('/admin/dashboard/operations/attention', { params, signal })
+
 export const getPharmacistApplications = async (params = {}) => {
   // If status is ALL or empty, backend defaultValue is PENDING, so we fetch all statuses in parallel
   if (!params.status || params.status === 'ALL') {
@@ -215,6 +227,8 @@ export const getPharmacistApplications = async (params = {}) => {
 
   return api.get('/admin/pharmacist-applications', { params })
 }
+
+export const getPharmacistApplication = (id) => api.get(`/admin/pharmacist-applications/${id}`)
 
 export const reviewPharmacistApplication = (id, { approve, notes, acknowledged }) =>
   api.post(`/admin/pharmacist-applications/${id}/review`, {
@@ -317,6 +331,19 @@ export const deactivateAdminPharmacy = (id) => api.patch(`/admin/pharmacies/${id
 
 export const moveAdminPharmacist = (id, pharmacyId) => api.put(`/admin/pharmacists/${id}/pharmacy`, { pharmacyId })
 
+export const getAdminPrescriptions = (params = {}) =>
+  api.get('/admin/prescription-purchases', { params: clean(params) })
+
+export const getAdminConsultations = (params = {}) =>
+  api.get('/admin/consultations', { params: clean(params) })
+
+export const getOrderCommission = () => api.get('/admin/order-commission')
+export const updateOrderCommission = (body) => api.put('/admin/order-commission', body)
+export const retryOrderPayout = (id) => api.post(`/admin/orders/${id}/payout-retry`)
+
+export const getOrderPayments = (params = {}) =>
+  api.get('/admin/payments', { params: clean({ ...params, purpose: 'ORDER' }) })
+
 export const getAdminOrders = (params = {}) => api.get('/admin/orders', { params: clean(params) })
 
 export const getAdminOrderSummary = ({ pharmacyId, from, to }) =>
@@ -377,6 +404,7 @@ export const updateAdminReport = (id, data = {}) => {
     status: data.status,
     adminNotes: data.adminNotes ?? data.admin_notes ?? '',
     admin_notes: data.adminNotes ?? data.admin_notes ?? '',
+    expectedUpdatedAt: data.expectedUpdatedAt,
   }
   // DFOI-308 AC7: giải quyết + hoàn tiền phiên trong một giao dịch (chỉ khi RESOLVED).
   if (data.refund) payload.refund = true
