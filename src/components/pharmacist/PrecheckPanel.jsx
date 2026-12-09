@@ -16,6 +16,10 @@ export default function PrecheckPanel({ app, rechecking, onRecheck }) {
   const status = getDisplayPrecheckStatus(app, checks)
   const meta = skipped ? { ...getPrecheckMeta(status), label: 'Chưa kiểm tra' } : getPrecheckMeta(status)
   const done = ['PASSED', 'NEEDS_REVIEW', 'FAILED'].includes(app.precheck_status)
+  const registryCheck = checks.find((check) => check.key === 'hanoiRegistry')
+  const issuer = (app.licence_issuer || '').normalize('NFD').replace(/\p{M}/gu, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+  const hanoiIssuer = /^(?:(?:so y te|syt) )?(?:(?:tp|thanh pho) )?ha noi$/.test(issuer)
 
   const toggle = (key) => setOpenKeys((prev) => ({ ...prev, [key]: !prev[key] }))
 
@@ -66,7 +70,7 @@ export default function PrecheckPanel({ app, rechecking, onRecheck }) {
                       <dd>{c.entered || '—'}</dd>
                     </div>
                     <div>
-                      <dt>Đọc được</dt>
+                      <dt>{c.key === 'hanoiRegistry' ? 'Bản ghi trên cổng Hà Nội' : 'Đọc được'}</dt>
                       <dd>{c.extracted || '—'}</dd>
                     </div>
                   </dl>
@@ -78,6 +82,14 @@ export default function PrecheckPanel({ app, rechecking, onRecheck }) {
       )}
 
       {app.precheck_at && <p className="pa-foot-note">Kiểm lúc {fmtDate(app.precheck_at)}</p>}
+      {(registryCheck || hanoiIssuer) && (
+        <div>
+          {!registryCheck && <p className="pa-muted-note">Chưa có kết quả đối chiếu với danh mục CCHN Hà Nội.</p>}
+          <a className="pa-link-btn" href="https://suckhoethudo.vn/data-lookup" target="_blank" rel="noopener noreferrer">
+            Mở cổng Hà Nội để đối chiếu CCHN
+          </a>
+        </div>
+      )}
 
     </section>
   )
