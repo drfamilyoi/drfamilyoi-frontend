@@ -150,6 +150,7 @@ function Shell({ user, onLogout }) {
               element={
                 <UnderDevelopment
                   title="Kho tri thức AI (RAG)"
+                  scopeNote="Bản demo chưa có thao tác cập nhật và duyệt tài liệu AI qua web."
                   description="Quản lý tài liệu nền cho trợ lý AI và cảnh báo tương tác thuốc."
                   icon={Database}
                 />
@@ -160,6 +161,7 @@ function Shell({ user, onLogout }) {
               element={
                 <UnderDevelopment
                   title="Cấu hình AI"
+                  scopeNote="Bản demo chưa có thao tác chỉnh sửa, phát hành và khôi phục cấu hình AI qua web."
                   description="Điều chỉnh mô hình suy luận và nguyên tắc phản hồi an toàn y khoa."
                   icon={Bot}
                 />

@@ -7,13 +7,14 @@ import {
   PAGE_SIZE, PharmacyDialog, PharmacyPageHeader, PharmacyRows, PharmacySummary, PharmacyTable, ViewButton,
 } from '../components/pharmacy/PharmacyUi'
 import { loadOrderSummary, loadPharmacyChoices, usePharmacyData } from '../components/pharmacy/usePharmacyData'
-import { getAdminOrder, getAdminOrders, getAdminPrescriptions, retryOrderPayout, retryRefund } from '../services/api'
+import { getAdminOrder, getAdminOrders, getAdminPrescriptions, resolveOrderDelivery, retryOrderPayout, retryRefund } from '../services/api'
 
 const orderStatuses = {
   PENDING: ['Chờ tiếp nhận', 'warn'],
   ACCEPTED: ['Đã tiếp nhận', 'ok'],
   AWAITING_PAYMENT: ['Chờ thanh toán', 'warn'],
   SHIPPING: ['Đang giao', 'ok'],
+  DELIVERY_FAILED: ['Sự cố giao nhận', 'danger'],
   DELIVERED: ['Đã giao', 'ok'],
   CANNOT_FULFIL: ['Không thể thực hiện', 'danger'],
   CANCELLED: ['Đã hủy', 'neutral'],
@@ -156,6 +157,7 @@ export default function OrderManagement() {
             Cần theo dõi
             <select value={filters.attention} onChange={change('attention')}>
               <option value="">Tất cả</option><option value="SHIPPING">Đang giao quá 24 giờ</option>
+              <option value="DELIVERY_FAILED">Sự cố giao nhận chờ xử lý</option>
               <option value="UNFULFILLED">Không thể thực hiện</option><option value="PAYOUT">Chưa có tài khoản nhận</option>
             </select>
           </label>
@@ -194,7 +196,7 @@ export default function OrderManagement() {
         )}
       </section>
       </>}
-      {selected && <OrderDetail key={selected} id={selected} onClose={() => setSelected(null)} />}
+      {selected && <OrderDetail key={selected} id={selected} onUpdated={refresh} onClose={() => setSelected(null)} />}
     </>
   )
 }
@@ -236,7 +238,7 @@ const orderDetailTabs = [
   ['history', 'Lịch sử xử lý'],
 ]
 
-function OrderDetail({ id, onClose }) {
+function OrderDetail({ id, onClose, onUpdated }) {
   const [version, setVersion] = useState(0)
   const [activeTab, setActiveTab] = useState('overview')
   const tabGroupId = useId()
@@ -244,6 +246,8 @@ function OrderDetail({ id, onClose }) {
   const { data: order, error, loading } = usePharmacyData(loadOrder, { id, version })
   const payout = order?.payout
   const [action, setAction] = useState('')
+  const [deliveryNote, setDeliveryNote] = useState('')
+  const hasPaidOrder = order?.payments?.some((payment) => payment.status === 'PAID')
   const [actionError, setActionError] = useState('')
   const [actionMessage, setActionMessage] = useState('')
   const run = async (key, operation, message) => {
@@ -253,6 +257,7 @@ function OrderDetail({ id, onClose }) {
     try {
       await operation()
       setActionMessage(message)
+      onUpdated?.()
       setVersion((value) => value + 1)
     } catch (error) {
       setActionError(error.message || 'Không thực hiện được thao tác.')
@@ -355,6 +360,31 @@ function OrderDetail({ id, onClose }) {
                 order.session_id && ['Mã phiên', order.session_id],
                 order.prescription_id && ['Mã toa', order.prescription_id], ['ID đơn', order.id],
               ]} />
+              {order.delivery_issue_reason && <PharmacyRows rows={[
+                ['Sự cố giao nhận', order.delivery_issue_reason],
+                ['Xử lý', order.delivery_resolution === 'RETRY' ? 'Đã sắp xếp giao hoặc nhận lại'
+                  : order.delivery_resolution === 'REFUND' ? 'Đóng đơn và hoàn tiền'
+                  : order.status === 'DELIVERED' ? 'Khách đã xác nhận nhận hàng' : 'Chờ xử lý'],
+                order.delivery_resolution_note && ['Ghi chú xử lý', order.delivery_resolution_note],
+              ]} />}
+              {hasPaidOrder && ['SHIPPING', 'DELIVERY_FAILED'].includes(order.status) && (
+                <div className="pharmacy-section">
+                  <label className="pharmacy-field">
+                    Kết quả xác minh giao nhận
+                    <textarea maxLength={500} value={deliveryNote} onChange={(event) => setDeliveryNote(event.target.value)} />
+                  </label>
+                  <button type="button" className="btn secondary" disabled={Boolean(action) || !deliveryNote.trim()}
+                    onClick={() => run('retry', () => resolveOrderDelivery(id, 'RETRY', deliveryNote.trim()), 'Đã ghi nhận giao hoặc nhận lại.')}>
+                    Xác nhận giao hoặc nhận lại
+                  </button>{' '}
+                  <button type="button" className="btn secondary" disabled={Boolean(action) || !deliveryNote.trim()}
+                    onClick={() => run('refund', () => resolveOrderDelivery(id, 'REFUND', deliveryNote.trim()), 'Đã đóng đơn và đưa khoản hoàn tiền vào hàng chờ.')}>
+                    Đóng đơn và hoàn tiền
+                  </button>
+                </div>
+              )}
+              {actionError && <p role="alert" className="field-error-msg">{actionError}</p>}
+              {actionMessage && <p role="status">{actionMessage}</p>}
               {order.reports?.length > 0 && (
                 <PharmacyRows rows={order.reports.map((report) => [
                   `Khiếu nại ${report.reference || ''}`,
@@ -396,7 +426,7 @@ function OrderDetail({ id, onClose }) {
               {order.payments?.length ? order.payments.map((payment) => (
                 <PharmacyRows key={payment.id} rows={[
                   ['Mã giao dịch', payment.reference || payment.id], ['Cổng', payment.gateway],
-                  ['Phương thức', payment.payment_method], ['Trạng thái', <StatusDot value={payment.status} />],
+                  ['Phương thức', payment.payment_method], ['Trạng thái', <StatusDot value={payment.status} simulated={payment.refund_gateway_ref?.startsWith('SBRF-')} />],
                   ['Số tiền', money(payment.amount)], ['Giá trị đơn', money(payment.list_price_vnd)],
                   ['Mã tại cổng', payment.gateway_txn_id], ['Lý do lỗi', payment.failure_reason],
                   ['Khởi tạo', dateTime(payment.created_at)], ['Đã trả', dateTime(payment.paid_at)],
@@ -404,7 +434,7 @@ function OrderDetail({ id, onClose }) {
                   payment.refund_reason && ['Lý do hoàn', payment.refund_reason],
                   payment.refund_failure && ['Lỗi hoàn tiền', payment.refund_failure],
                   payment.refunded_at && ['Đã hoàn', dateTime(payment.refunded_at)],
-                  payment.refund_gateway_ref && ['Mã hoàn tiền', payment.refund_gateway_ref],
+                  payment.refund_gateway_ref && [payment.refund_gateway_ref.startsWith('SBRF-') ? 'Mã hoàn mô phỏng' : 'Mã hoàn tiền', payment.refund_gateway_ref],
                   payment.status === 'REFUND_PENDING' && payment.refund_escalated_at && ['Thao tác',
                     <button type="button" className="btn secondary" disabled={Boolean(action)}
                       onClick={() => run(payment.id, () => retryRefund(payment.id), 'Đã đưa khoản hoàn tiền vào hàng chờ.')}>

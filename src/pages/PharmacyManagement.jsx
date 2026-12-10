@@ -8,7 +8,7 @@ import {
 import { loadPharmacyChoices, loadPharmacySummary, usePharmacyData } from '../components/pharmacy/usePharmacyData'
 import { useToast } from '../hooks/useToast'
 import {
-  deactivateAdminPharmacy, getAdminPharmacies, getAdminPharmacy,
+  activateAdminPharmacy, deactivateAdminPharmacy, getAdminPharmacies, getAdminPharmacy,
   moveAdminPharmacist, updateAdminPharmacy,
 } from '../services/api'
 
@@ -58,7 +58,7 @@ export default function PharmacyManagement() {
   const [page, setPage] = useState(0)
   const [version, setVersion] = useState(0)
   const [selected, setSelected] = useState(null)
-  const [suspending, setSuspending] = useState(null)
+  const [activityChange, setActivityChange] = useState(null)
   const query = normalizeSearch(search)
   const hasSearch = Boolean(query)
   const list = usePharmacyData(loadPharmacies, { active, page, version }, !hasSearch)
@@ -148,18 +148,16 @@ export default function PharmacyManagement() {
               <td><PharmacyStatus pharmacy={pharmacy} /></td>
               <td>
                 <div className="ut-actions pharmacy-location-actions">
-                  {pharmacy.is_active && (
-                    <button
+                  <button
                       type="button"
-                      className="ut-act danger pharmacy-suspend-btn"
-                      onClick={() => setSuspending(pharmacy)}
-                      aria-label={`Tạm ngưng ${pharmacy.name || 'nhà thuốc'}`}
-                      title="Tạm ngưng nhà thuốc"
+                      className={`ut-act pharmacy-suspend-btn${pharmacy.is_active ? ' danger' : ''}`}
+                      onClick={() => setActivityChange(pharmacy)}
+                      aria-label={`${pharmacy.is_active ? 'Tạm ngưng' : 'Mở lại'} ${pharmacy.name || 'nhà thuốc'}`}
+                      title={pharmacy.is_active ? 'Tạm ngưng nhà thuốc' : 'Mở lại nhà thuốc'}
                       aria-haspopup="dialog"
                     >
-                      <PauseCircle aria-hidden="true" /> Tạm ngưng
-                    </button>
-                  )}
+                      {pharmacy.is_active && <PauseCircle aria-hidden="true" />} {pharmacy.is_active ? 'Tạm ngưng' : 'Mở lại'}
+                  </button>
                   <ViewButton label={`Xem ${pharmacy.name || 'nhà thuốc'}`} onClick={() => setSelected(pharmacy.id)} />
                 </div>
               </td>
@@ -168,12 +166,12 @@ export default function PharmacyManagement() {
         </PharmacyTable>
       </section>
       {selected && <PharmacyDetails id={selected} refresh={refresh} onClose={() => setSelected(null)} />}
-      {suspending && (
-        <PharmacySuspendDialog
-          pharmacy={suspending}
-          onClose={() => setSuspending(null)}
+      {activityChange && (
+        <PharmacyActivityDialog
+          pharmacy={activityChange}
+          onClose={() => setActivityChange(null)}
           onDone={() => {
-            setSuspending(null)
+            setActivityChange(null)
             refresh()
           }}
         />
@@ -190,20 +188,21 @@ function PharmacyStatus({ pharmacy }) {
   )
 }
 
-function PharmacySuspendDialog({ pharmacy, onClose, onDone }) {
+function PharmacyActivityDialog({ pharmacy, onClose, onDone }) {
   const toast = useToast()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
 
-  async function suspend() {
+  const activate = !pharmacy.is_active
+  async function saveActivity() {
     setBusy(true)
     setError(null)
     try {
-      await deactivateAdminPharmacy(pharmacy.id)
-      toast.success('Đã tạm ngưng nhà thuốc.')
+      await (activate ? activateAdminPharmacy : deactivateAdminPharmacy)(pharmacy.id)
+      toast.success(activate ? 'Đã mở lại nhà thuốc.' : 'Đã tạm ngưng nhà thuốc.')
       onDone()
     } catch (failure) {
-      setError(failure.message || 'Không thể tạm ngưng nhà thuốc. Vui lòng thử lại.')
+      setError(failure.message || 'Không thể cập nhật trạng thái nhà thuốc. Vui lòng thử lại.')
     } finally {
       setBusy(false)
     }
@@ -211,15 +210,15 @@ function PharmacySuspendDialog({ pharmacy, onClose, onDone }) {
 
   return (
     <PharmacyDialog
-      title="Tạm ngưng nhà thuốc?"
+      title={activate ? 'Mở lại nhà thuốc?' : 'Tạm ngưng nhà thuốc?'}
       className="pharmacy-suspend-dialog"
       busy={busy}
       onClose={onClose}
-      confirmation={{ label: 'Xác nhận tạm ngưng', onConfirm: suspend }}
+      confirmation={{ label: activate ? 'Xác nhận mở lại' : 'Xác nhận tạm ngưng', onConfirm: saveActivity }}
     >
       <div className="pharmacy-suspend-description">
         <span><AlertTriangle aria-hidden="true" /></span>
-        <p><strong>{pharmacy.name || 'Nhà thuốc này'}</strong> sẽ ngừng nhận đơn mới.</p>
+        <p><strong>{pharmacy.name || 'Nhà thuốc này'}</strong> {activate ? 'sẽ có thể nhận đơn mới.' : 'sẽ ngừng nhận đơn mới.'}</p>
       </div>
       <ErrorStrip error={error} />
     </PharmacyDialog>

@@ -177,7 +177,7 @@ export default function Payouts() {
     {
       label: 'ĐÃ CHI TRẢ',
       value: paidCount,
-      detail: 'Bảng lương đã chuyển khoản thành công',
+      detail: 'Bảng lương có kết quả chi trả đã ghi nhận',
       icon: CheckCircle2,
       danger: false,
     },
@@ -353,7 +353,7 @@ export default function Payouts() {
                         {vnd(p.net_vnd)}
                       </td>
                       <td>
-                        <StatusDot value={p.status} payout />
+                        <StatusDot value={p.status} payout simulated={p.gateway_ref?.startsWith('SBPO-')} />
                         {p.failure_reason && (
                           <small className="block red-text" style={{ marginTop: 2, fontSize: 11.5 }}>
                             {p.failure_reason}

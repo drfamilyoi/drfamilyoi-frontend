@@ -277,7 +277,7 @@ function SubscriptionPayments({ reload }) {
                     </td>
                     <td className="ut-cell-muted">{dateTime(p.created_at)}</td>
                     <td>
-                      <StatusDot value={p.status} />
+                      <StatusDot value={p.status} simulated={p.refund_gateway_ref?.startsWith('SBRF-')} />
                     </td>
                     <td style={{ textAlign: 'right' }}>
                       <button
@@ -450,7 +450,7 @@ function TransactionPayments({ reload, order = false }) {
                     </td>
                     <td className="ut-cell-muted">{dateTime(p.created_at)}</td>
                     <td>
-                      {p.status === 'PAID' ? <span className="ut-state warn">{order ? 'Đã thanh toán' : 'Đang giữ'}</span> : <StatusDot value={p.status} />}
+                      {p.status === 'PAID' ? <span className="ut-state warn">{order ? 'Đã thanh toán' : 'Đang giữ'}</span> : <StatusDot value={p.status} simulated={p.refund_gateway_ref?.startsWith('SBRF-')} />}
                       {p.refund_escalated_at && <small className="block red-text">Hoàn tiền lỗi</small>}
                     </td>
                   </tr>
@@ -497,7 +497,7 @@ function TransactionPayments({ reload, order = false }) {
               selected.refund_failure ? ['Lỗi hoàn', <span key="f" className="red-text">{selected.refund_failure}</span>] : null,
               selected.refund_escalated_at ? ['Chuyển xử lý tay lúc', dateTime(selected.refund_escalated_at)] : null,
               selected.refunded_at ? ['Đã hoàn lúc', dateTime(selected.refunded_at)] : null,
-              selected.refund_gateway_ref ? ['Mã hoàn của cổng', selected.refund_gateway_ref] : null,
+              selected.refund_gateway_ref ? [selected.refund_gateway_ref.startsWith('SBRF-') ? 'Mã hoàn mô phỏng' : 'Mã hoàn của cổng', selected.refund_gateway_ref] : null,
             ]}
           />
         </Drawer>

@@ -7,9 +7,9 @@ import { LayoutDashboard, Sparkles } from 'lucide-react'
  */
 export default function UnderDevelopment({
   title,
-  kicker = 'HỆ THỐNG · LỘ TRÌNH',
   description = 'Phân hệ quản trị trong hệ sinh thái DrFamilyOi.',
   icon: Icon = Sparkles,
+  scopeNote,
 }) {
   const navigate = useNavigate()
 
@@ -27,13 +27,8 @@ export default function UnderDevelopment({
           <Icon />
         </div>
         <span className="under-dev-badge">Đang trong lộ trình phát triển</span>
-        <h2>Hiện tại chưa phát triển tính năng</h2>
-        <p>
-          Phân hệ <strong>{title}</strong> hiện đang được đội ngũ kỹ thuật xây dựng và tích hợp với backend API của DrFamilyOi.
-        </p>
-        <p className="under-dev-hint">
-          Trang sẽ tự động kết nối và hiển thị dữ liệu thực tế ngay khi endpoint API tương ứng sẵn sàng.
-        </p>
+        <h2>{scopeNote ? 'Phạm vi bản demo' : 'Hiện tại chưa phát triển tính năng'}</h2>
+        <p>{scopeNote || <>Phân hệ <strong>{title}</strong> hiện đang được xây dựng.</>}</p>
         <div className="under-dev-actions">
           <button
             type="button"

@@ -327,6 +327,7 @@ export const getAdminPharmacy = (id) => api.get(`/admin/pharmacies/${id}`)
 export const updateAdminPharmacy = (id, form) =>
   api.put(`/admin/pharmacies/${id}`, form, { headers: { 'Content-Type': 'multipart/form-data' } })
 
+export const activateAdminPharmacy = (id) => api.patch(`/admin/pharmacies/${id}/activate`)
 export const deactivateAdminPharmacy = (id) => api.patch(`/admin/pharmacies/${id}/deactivate`)
 
 export const moveAdminPharmacist = (id, pharmacyId) => api.put(`/admin/pharmacists/${id}/pharmacy`, { pharmacyId })
@@ -339,6 +340,9 @@ export const getAdminConsultations = (params = {}) =>
 
 export const getOrderCommission = () => api.get('/admin/order-commission')
 export const updateOrderCommission = (body) => api.put('/admin/order-commission', body)
+export const resolveOrderDelivery = (id, action, reason) =>
+  api.post(`/admin/orders/${id}/delivery-resolution`, { action, reason })
+
 export const retryOrderPayout = (id) => api.post(`/admin/orders/${id}/payout-retry`)
 
 export const getOrderPayments = (params = {}) =>

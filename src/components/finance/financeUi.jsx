@@ -38,7 +38,10 @@ export function Status({ value, payout = false }) {
 }
 
 /** Trạng thái dạng chấm màu như cột TRẠNG THÁI của Người dùng / Dược sĩ. `ud-state` cho modal chi tiết. */
-export function StatusDot({ value, payout = false, className = 'ut-state' }) {
+export function StatusDot({ value, payout = false, className = 'ut-state', simulated = false }) {
+  if (simulated && (value === 'REFUNDED' || (payout && value === 'PAID'))) {
+    return <span className="ut-state neutral">{payout ? 'Chi trả mô phỏng' : 'Hoàn tiền mô phỏng'}</span>
+  }
   const [label, tone] = statusOf(value, payout)
   return <span className={`${className} ${DOT[tone]}`}>{label}</span>
 }

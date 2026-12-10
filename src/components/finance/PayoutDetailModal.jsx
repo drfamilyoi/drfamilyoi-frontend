@@ -44,6 +44,7 @@ export default function PayoutDetailModal({ payout, avatar, onClose, onApprove, 
   const isPending = payout.status === 'PENDING_APPROVAL'
   const isFailed = payout.status === 'FAILED'
   const isPaid = payout.status === 'PAID'
+  const simulated = payout.gateway_ref?.startsWith('SBPO-')
 
   return (
     <div
@@ -230,7 +231,7 @@ export default function PayoutDetailModal({ payout, avatar, onClose, onApprove, 
                     <StatusDot value={payout.status} payout className="ud-state" />
                   </Row>
                   {isPaid && <Row label="Thời gian chuyển">{dateTime(payout.paid_at)}</Row>}
-                  {payout.gateway_ref && <Row label="Mã tham chiếu cổng">{payout.gateway_ref}</Row>}
+                  {payout.gateway_ref && <Row label={simulated ? 'Mã chi trả mô phỏng' : 'Mã tham chiếu cổng'}>{payout.gateway_ref}</Row>}
                 </dl>
               </section>
 
@@ -345,7 +346,7 @@ export default function PayoutDetailModal({ payout, avatar, onClose, onApprove, 
           <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
             {isPending && 'Bảng lương được hệ thống lập tự động, duyệt để giải ngân qua cổng thanh toán.'}
             {isFailed && 'Giao dịch chuyển khoản bị lỗi, kiểm tra thông tin và nhấn thử lại.'}
-            {isPaid && 'Bảng lương đã chuyển khoản thành công đến tài khoản dược sĩ.'}
+            {isPaid && (simulated ? 'Đã ghi nhận chi trả mô phỏng.' : 'Bảng lương đã chuyển khoản thành công đến tài khoản dược sĩ.')}
             {payout.status === 'PROCESSING' && 'Giao dịch đang được xử lý chuyển khoản.'}
           </div>
 
