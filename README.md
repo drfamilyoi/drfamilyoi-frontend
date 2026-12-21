@@ -1,16 +1,44 @@
-# React + Vite
+# An Dược · All-in-one Web Prototype
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Clickable React + Vite prototype covering four roles:
 
-Currently, two official plugins are available:
+- Patient (`lan@anduoc.vn`)
+- Caregiver (`hoang@anduoc.vn`)
+- Pharmacist (`duocsi@anduoc.vn`)
+- Admin (`admin@anduoc.vn`)
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Use `Demo@2026` as the prototype password. Authentication, registration, OTP, pharmacist approval, role routing, medical workflows, consultations, wallets, offline synchronization, and Admin operations are frontend simulations backed by local browser state.
 
-## React Compiler
+## Run locally
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+```bash
+npm install
+npm run dev
+```
 
-## Expanding the ESLint configuration
+## Verification
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+```bash
+npm run lint
+npm run build
+```
+
+## Source structure
+
+```text
+src/
+├── apis/                  # API clients when backend integration begins
+├── components/            # Reusable UI components
+├── hooks/                 # Shared React state and behavior
+├── pages/
+│   ├── admin/             # Admin workspace and styles
+│   ├── auth/              # Authentication page exports
+│   └── portal/            # Patient, Caregiver and Pharmacist portal
+├── services/              # Authentication and browser-storage services
+├── App.jsx                # Top-level role routing only
+└── main.jsx               # React entry point
+```
+
+New business screens belong in the matching `pages` domain. Reusable visual elements belong in `components`, reusable state in `hooks`, backend calls in `apis`, and non-visual application logic in `services`.
+
+The Vite development server accepts LocalTunnel subdomains through `server.allowedHosts` in `vite.config.js`.

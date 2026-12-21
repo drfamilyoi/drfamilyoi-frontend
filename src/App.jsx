@@ -1,97 +1,315 @@
-import { useState } from 'react'
-import { BrowserRouter, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import { Activity, AlertTriangle, ArrowDownToLine, BellRing, BookOpen, Bot, Check, ChevronDown, CircleDollarSign, CreditCard, Database, FileText, LayoutDashboard, LockKeyhole, LogOut, Menu, MessageSquareWarning, MoreHorizontal, Plus, Search, Send, ShieldCheck, Sparkles, Stethoscope, Upload, UserRoundCog, UsersRound, WalletCards, X } from 'lucide-react'
+import { useState, useEffect } from 'react'
+import {
+  BrowserRouter,
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+} from 'react-router-dom'
+import {
+  BellRing,
+  BookOpen,
+  Bot,
+  CreditCard,
+  Database,
+  LayoutDashboard,
+  Lightbulb,
+  MessageSquareWarning,
+  Percent,
+  PillBottle,
+  ShoppingBag,
+  ShieldCheck,
+  Stethoscope,
+  UsersRound,
+  WalletCards,
+} from 'lucide-react'
 import './App.css'
+import { supabase } from './services/supabase'
+import Sentry from './sentry.js'
 
+// ── Components & Pages ──────────────────────────────────────────
+import Sidebar from './components/layout/Sidebar'
+import Topbar from './components/layout/Topbar'
+import UnderDevelopment from './components/common/UnderDevelopment'
+import ErrorBoundary from './components/common/ErrorBoundary'
+import Login from './pages/Login'
+import Dashboard from './pages/Dashboard'
+import PharmacistApproval from './pages/PharmacistApproval'
+import PharmacistManagement from './pages/PharmacistManagement'
+import UserManagement from './pages/UserManagement'
+import DailyHealthTips from './pages/DailyHealthTips'
+import Payments from './pages/Payments'
+import Payouts from './pages/Payouts'
+import ConsultationPricing from './pages/ConsultationPricing'
+import ReportManagement from './pages/ReportManagement'
+import DrugManagement from './pages/DrugManagement'
+import BroadcastNotification from './pages/BroadcastNotification'
+import InviteLanding from './pages/InviteLanding'
+import PharmacyManagement from './pages/PharmacyManagement'
+import OrderManagement from './pages/OrderManagement'
+
+// ── Cấu hình danh mục điều hướng ────────────────────────────────
 const navGroups = [
-  ['TỔNG QUAN', [['/dashboard','Dashboard',LayoutDashboard,'02']]],
-  ['CON NGƯỜI', [['/users','Người dùng',UsersRound,'03'],['/pharmacists/approval','Duyệt dược sĩ',ShieldCheck,'04','8'],['/pharmacists/suspension','Quản lý dược sĩ',Stethoscope,'05']]],
-  ['TÀI CHÍNH', [['/payments','Thanh toán',CreditCard,'06'],['/withdrawals','Duyệt rút tiền',WalletCards,'07','5']]],
-  ['AI & DỮ LIỆU', [['/ai/rag','Kho tri thức RAG',Database,'08'],['/ai/config','Cấu hình AI',Bot,'09'],['/drugs','Dược thư',BookOpen,'11']]],
-  ['VẬN HÀNH', [['/tickets','Khiếu nại',MessageSquareWarning,'10','12'],['/broadcast','Thông báo',BellRing,'12']]],
+  ['TỔNG QUAN', [
+    ['/dashboard', 'Tổng quan', LayoutDashboard],
+  ]],
+  ['CON NGƯỜI', [
+    ['/users', 'Người dùng', UsersRound],
+    ['/pharmacists/approval', 'Duyệt dược sĩ', ShieldCheck],
+    ['/pharmacists/suspension', 'Quản lý dược sĩ', Stethoscope],
+  ]],
+  ['TÀI CHÍNH', [
+    ['/payments', 'Thanh toán', CreditCard],
+    ['/payouts', 'Chi trả dược sĩ', WalletCards],
+    ['/pricing', 'Phí & hoa hồng', Percent],
+  ]],
+  ['AI & DỮ LIỆU', [
+    ['/drugs', 'Dược thư', BookOpen],
+  ]],
+  ['NỘI DUNG', [
+    ['/health-tips', 'Mẹo sức khỏe', Lightbulb],
+  ]],
+  ['VẬN HÀNH', [
+    ['/pharmacies', 'Nhà thuốc', PillBottle],
+    ['/orders', 'Đơn thuốc', ShoppingBag],
+    ['/tickets', 'Khiếu nại', MessageSquareWarning],
+    ['/broadcast', 'Thông báo', BellRing],
+  ]],
 ]
 
-const userSeed = [
-  ['BN-1042','Nguyễn Thị Lan','Bệnh nhân','090 123 4567','Hôm nay, 09:41','Hoạt động','5 thuốc · 2 người nhà'],
-  ['CG-0388','Trần Minh Hoàng','Người nhà','098 245 7812','Hôm nay, 08:52','Hoạt động','Theo dõi 2 bệnh nhân'],
-  ['BN-1039','Lê Văn Tâm','Bệnh nhân','091 765 4432','Hôm qua, 21:07','Hoạt động','3 thuốc · 1 người nhà'],
-  ['BN-1031','Phạm Thu Hà','Bệnh nhân','093 884 2911','02.08.2026','Đã khóa','Đăng nhập bất thường'],
-  ['CG-0374','Nguyễn Ngọc Mai','Người nhà','096 338 1140','01.08.2026','Hoạt động','Theo dõi 1 bệnh nhân'],
-].map(([id,name,role,phone,activity,status,note])=>({id,name,role,phone,activity,status,note}))
+// ── Shell Layout (Sidebar + Topbar + Content Area) ──────────────
+function Shell({ user, onLogout }) {
+  const [collapsed, setCollapsed] = useState(false)
+  const [dashboardMenuOpen, setDashboardMenuOpen] = useState(false)
+  const location = useLocation()
+  const onDashboard = location.pathname === '/dashboard'
+  const navigate = useNavigate()
 
-const pharmaSeed = [
-  ['DS-0284','DS. Trần Minh','CCHN 024981/HCM','Dược lâm sàng','04.08 · 08:25','Chờ duyệt','—'],
-  ['DS-0283','DS. Nguyễn Hoa','CCHN 018722/HN','Tim mạch','03.08 · 16:40','Chờ duyệt','—'],
-  ['DS-0282','DS. Lê Hải Yến','CCHN 031654/DN','Đái tháo đường','03.08 · 11:12','Cần bổ sung','—'],
-  ['DS-0197','DS. Phạm Duy Anh','CCHN 012903/HCM','Dược lâm sàng','Hoạt động từ 2025','Đang hoạt động','428 ca'],
-  ['DS-0181','DS. Vũ Thanh Hương','CCHN 010231/HN','Nhi khoa','Hoạt động từ 2025','Tạm ngưng','316 ca'],
-].map(([id,name,license,specialty,submitted,status,consults])=>({id,name,license,specialty,submitted,status,consults}))
+  // Tìm tab cha (parentGroup) và tab con (currentTitle) của trang hiện tại
+  let parentGroup = 'TỔNG QUAN'
+  let currentTitle = 'Tổng quan'
+  for (const [groupName, items] of navGroups) {
+    const found = items.find((x) => x[0] === location.pathname)
+    if (found) {
+      parentGroup = groupName
+      currentTitle = found[1]
+      break
+    }
+  }
 
-const paymentSeed = [
-  ['TX-80419','Nguyễn Thị Lan','Ca tư vấn · DS. Trần Minh','04.08 · 12:41','−50.000₫','Ví An Dược','Thành công'],
-  ['TX-80418','Trần Minh Hoàng','Nạp tiền','04.08 · 12:18','+200.000₫','MoMo','Thành công'],
-  ['TX-80417','Lê Văn Tâm','Hoàn cọc ca huỷ','04.08 · 11:52','+40.000₫','Ví An Dược','Đã hoàn'],
-  ['TX-80416','Phạm Thu Hà','Nạp tiền','04.08 · 10:03','+100.000₫','VNPay QR','Đang xử lý'],
-  ['TX-80415','Nguyễn Ngọc Mai','Ca tư vấn · DS. Nguyễn Hoa','03.08 · 20:14','−40.000₫','Ví An Dược','Thành công'],
-].map(([id,person,type,time,amount,channel,status])=>({id,person,type,time,amount,channel,status}))
+  return (
+    <div className={[
+      'app',
+      collapsed && 'collapsed',
+      onDashboard && 'dashboard-shell',
+      onDashboard && dashboardMenuOpen && 'dashboard-menu-open',
+    ].filter(Boolean).join(' ')}>
+      <Sidebar
+        collapsed={collapsed}
+        setCollapsed={setCollapsed}
+        user={user}
+        onLogout={onLogout}
+        navGroups={navGroups}
+        onNavigate={() => setDashboardMenuOpen(false)}
+      />
+      {onDashboard && dashboardMenuOpen && (
+        <button className="dashboard-menu-backdrop" type="button"
+          aria-label="Đóng menu điều hướng" onClick={() => setDashboardMenuOpen(false)} />
+      )}
 
-const withdrawalSeed = [
-  ['WD-2298','DS. Trần Minh','Vietcombank · 0389','04.08 · 10:28','4.850.000₫','5.120.000₫'],
-  ['WD-2297','DS. Phạm Duy Anh','Techcombank · 7712','04.08 · 09:44','2.400.000₫','3.080.000₫'],
-  ['WD-2296','DS. Nguyễn Hoa','ACB · 1159','03.08 · 17:31','1.500.000₫','1.830.000₫'],
-].map(([id,name,bank,requested,amount,balance])=>({id,name,bank,requested,amount,balance,status:'Chờ duyệt'}))
+      <section className="workspace">
+        <Topbar
+          parentGroup={onDashboard ? undefined : parentGroup}
+          currentTitle={currentTitle}
+          onToggleSidebar={onDashboard
+            ? () => setDashboardMenuOpen((open) => !open)
+            : () => setCollapsed((value) => !value)}
+          mobileMenuOpen={onDashboard ? dashboardMenuOpen : undefined}
+        />
 
-const drugSeed = [
-  ['DR-0001','Amoxicillin','Amoxicillinum','Kháng sinh Beta-lactam','04.08.2026','Đã xuất bản'],
-  ['DR-0002','Metformin','Metformin hydrochloride','Đái tháo đường','02.08.2026','Đã xuất bản'],
-  ['DR-0003','Amlodipine','Amlodipine besilate','Tim mạch & huyết áp','28.07.2026','Đã xuất bản'],
-  ['DR-0004','Atorvastatin','Atorvastatin calcium','Hạ lipid máu','25.07.2026','Bản nháp'],
-  ['DR-0005','Paracetamol','Paracetamolum','Giảm đau, hạ sốt','21.07.2026','Đã xuất bản'],
-].map(([id,name,ingredient,group,updated,status])=>({id,name,ingredient,group,updated,status}))
+        <main className="content">
+          <Routes>
+            <Route path="/dashboard" element={<Dashboard navigate={navigate} />} />
+            <Route path="/users" element={<UserManagement />} />
+            <Route
+              path="/pharmacists/approval"
+              element={<PharmacistApproval />}
+            />
+            <Route
+              path="/pharmacists/suspension"
+              element={<PharmacistManagement />}
+            />
+            <Route path="/pharmacies" element={<PharmacyManagement />} />
+            <Route path="/orders" element={<OrderManagement />} />
+            <Route path="/payments" element={<Payments />} />
+            <Route path="/payouts" element={<Payouts />} />
+            <Route path="/pricing" element={<ConsultationPricing />} />
+            <Route
+              path="/ai/rag"
+              element={
+                <UnderDevelopment
+                  title="Kho tri thức AI (RAG)"
+                  scopeNote="Bản demo chưa có thao tác cập nhật và duyệt tài liệu AI qua web."
+                  description="Quản lý tài liệu nền cho trợ lý AI và cảnh báo tương tác thuốc."
+                  icon={Database}
+                />
+              }
+            />
+            <Route
+              path="/ai/config"
+              element={
+                <UnderDevelopment
+                  title="Cấu hình AI"
+                  scopeNote="Bản demo chưa có thao tác chỉnh sửa, phát hành và khôi phục cấu hình AI qua web."
+                  description="Điều chỉnh mô hình suy luận và nguyên tắc phản hồi an toàn y khoa."
+                  icon={Bot}
+                />
+              }
+            />
+            <Route path="/tickets" element={<ReportManagement />} />
+            <Route
+              path="/drugs"
+              element={
+                <ErrorBoundary>
+                  <DrugManagement />
+                </ErrorBoundary>
+              }
+            />
+            <Route path="/health-tips" element={<DailyHealthTips />} />
+            <Route path="/broadcast" element={<BroadcastNotification />} />
+            <Route path="*" element={<Navigate to="/dashboard" replace />} />
+          </Routes>
+        </main>
+      </section>
+    </div>
+  )
+}
 
-const ticketSeed = [
-  ['#RP-2294','Dược sĩ kết thúc ca quá sớm','Nguyễn Thị Lan','Chất lượng tư vấn','12 phút trước','Cao','Mới','Ca tư vấn kết thúc khi tôi vẫn còn câu hỏi về liều Metformin buổi tối.'],
-  ['#RP-2293','Tiền nạp chưa vào ví','Phạm Thu Hà','Thanh toán','38 phút trước','Cao','Đang xử lý','Tôi đã thanh toán VNPay nhưng số dư ví chưa cập nhật.'],
-  ['#RP-2292','Không nhận được báo thức','Lê Văn Tâm','Lỗi ứng dụng','1 giờ trước','Vừa','Mới','Báo thức 7 giờ sáng không phát khi điện thoại ngoại tuyến.'],
-  ['#RP-2291','Thanh toán trùng','Trần Minh Hoàng','Thanh toán','Hôm qua','Vừa','Đã xử lý','Ví ghi nhận hai lần cho cùng một ca tư vấn.'],
-].map(([id,title,person,category,time,priority,status,message])=>({id,title,person,category,time,priority,status,message}))
+// ── Root App Component ──────────────────────────────────────────
+export default function App() {
+  const [user, setUser] = useState(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem('drfamilyoi-user'))
+    } catch {
+      return null
+    }
+  })
+  const [logged, setLogged] = useState(
+    () => sessionStorage.getItem('drfamilyoi-admin') === 'yes'
+  )
 
-function Status({children}) { const v=String(children); const tone=/Hoạt động|Thành công|xuất bản|Đã duyệt|Đã hoàn/.test(v)?'positive':/khóa|ngưng|Từ chối|Cao/.test(v)?'danger':/Chờ|Mới|xử lý/.test(v)?'warning':'neutral'; return <span className={`status ${tone}`}><i/>{children}</span> }
-function Header({kicker,title,description,action}) { return <header className="page-header"><div><div className="kicker">{kicker}</div><h1>{title}</h1><p>{description}</p></div>{action}</header> }
-function Stat({icon:Icon,label,value,detail,danger}) { return <article className={`stat ${danger?'danger':''}`}><span className="stat-icon"><Icon/></span><small>{label}</small><strong>{value}</strong><p>{detail}</p></article> }
-function Table({heads,children}) { return <div className="table-wrap"><table><thead><tr>{heads.map(x=><th key={x}>{x}</th>)}</tr></thead><tbody>{children}</tbody></table></div> }
-function Person({name,id,note}) { return <div className="person"><span>{name.split(' ').slice(-2).map(x=>x[0]).join('')}</span><div><strong>{name}</strong><small>{id}{note&&` · ${note}`}</small></div></div> }
-function Empty(){return <div className="empty"><Search/><strong>Không có kết quả phù hợp</strong><span>Thử thay đổi từ khóa hoặc bộ lọc.</span></div>}
-function Confirm({title,text,label='Xác nhận',danger,onClose,onConfirm}) { return <div className="backdrop" onMouseDown={onClose}><section className="modal" onMouseDown={e=>e.stopPropagation()}><button className="icon-btn close" onClick={onClose}><X/></button><div className={`modal-icon ${danger?'red':''}`}>{danger?<AlertTriangle/>:<Check/>}</div><div className="kicker">XÁC NHẬN THAO TÁC</div><h2>{title}</h2><p>{text}</p><div><button className="btn secondary" onClick={onClose}>Quay lại</button><button className={`btn ${danger?'red-btn':''}`} onClick={onConfirm}>{label}</button></div></section></div> }
+  function parseJwt(token) {
+    try {
+      const base64Url = token.split('.')[1]
+      const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/')
+      const jsonPayload = decodeURIComponent(
+        atob(base64)
+          .split('')
+          .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+          .join('')
+      )
+      return JSON.parse(jsonPayload)
+    } catch {
+      return null
+    }
+  }
 
-function Login({onLogin}) { const [loading,setLoading]=useState(false); const navigate=useNavigate(); const submit=e=>{e.preventDefault();setLoading(true);setTimeout(()=>{onLogin();navigate('/dashboard')},500)}; return <main className="login"><section className="login-art"><div className="brand"><span>AN</span> DƯỢC</div><div className="editorial"><div className="kicker light">ADMINISTRATION · 2026</div><h1>Vận hành an toàn.<br/>Chăm sóc liền mạch.</h1><p>Quản trị toàn bộ hệ sinh thái kết nối Bệnh nhân, Người nhà và Dược sĩ trên một nền tảng tin cậy.</p></div><small><ShieldCheck/> Hệ thống quản trị nội bộ · Phiên bản 1.0</small></section><section className="login-side"><form onSubmit={submit}><div className="kicker">UC-ADM-01 · AUTHENTICATION</div><h2>Đăng nhập quản trị</h2><p>Sử dụng tài khoản được cấp để tiếp tục.</p><label>Email quản trị<input type="email" defaultValue="admin@anduoc.vn" required/></label><label>Mật khẩu<input type="password" defaultValue="Admin@2026" required/></label><div className="remember"><label><input type="checkbox" defaultChecked/> Ghi nhớ đăng nhập</label><button type="button">Quên mật khẩu?</button></div><button className="btn submit" disabled={loading}>{loading?'Đang xác thực…':'Đăng nhập'} <span>→</span></button><small><LockKeyhole/> Kết nối được mã hóa và ghi nhật ký bảo mật.</small></form></section></main> }
+  useEffect(() => {
+    // Kiểm tra session Supabase khi khởi chạy ứng dụng
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (session?.access_token) {
+        const payload = parseJwt(session.access_token)
+        const role =
+          payload?.app_metadata?.role ||
+          session.user?.app_metadata?.role ||
+          payload?.role ||
+          session.user?.user_metadata?.role
+        if (role === 'ADMIN' || role === 'admin') {
+          sessionStorage.setItem('drfamilyoi-token', session.access_token)
+          sessionStorage.setItem('drfamilyoi-admin', 'yes')
+          const u = { email: session.user.email, role }
+          sessionStorage.setItem('drfamilyoi-user', JSON.stringify(u))
+          setUser(u)
+          setLogged(true)
+          Sentry.setUser({ id: session.user.id, role: 'ADMIN' })
+        }
+      }
+    })
 
-function Dashboard(){const navigate=useNavigate();return <><Header kicker="UC-ADM-02 · DASHBOARD" title="Tổng quan vận hành" description="Thứ Ba, 04 tháng 08 · Dữ liệu cập nhật lúc 13:05" action={<button className="btn secondary"><ArrowDownToLine/> Xuất báo cáo</button>}/><section className="stats"><Stat icon={UsersRound} label="Người dùng hoạt động" value="12.842" detail="↑ 8,4% so với tháng trước"/><Stat icon={Stethoscope} label="Dược sĩ đã xác thực" value="284" detail="8 hồ sơ đang chờ duyệt"/><Stat icon={CircleDollarSign} label="GMV tháng này" value="428,6tr₫" detail="↑ 12,1% so với tháng trước"/><Stat icon={MessageSquareWarning} label="Khiếu nại chưa xử lý" value="12" detail="3 yêu cầu ưu tiên cao" danger/></section><section className="dashboard-grid"><article className="panel chart-panel"><PanelTitle kicker="DÒNG TIỀN · 7 NGÀY" title="Doanh thu tư vấn"/><div className="chart-total"><strong>98.450.000₫</strong><span>+14,2%</span></div><div className="bars">{[58,72,49,84,66,91,78].map((h,i)=><div key={i}><i style={{height:`${h}%`}}/><small>{['T2','T3','T4','T5','T6','T7','CN'][i]}</small></div>)}</div></article><article className="panel activity"><PanelTitle kicker="TRỰC TIẾP" title="Hoạt động gần đây"/>{[['green',ShieldCheck,'DS. Lê Hải Yến gửi hồ sơ xác thực','8 phút trước'],['red',AlertTriangle,'Khiếu nại ưu tiên cao #RP-2294','12 phút trước'],['gold',WalletCards,'DS. Trần Minh yêu cầu rút 4.850.000₫','35 phút trước'],['green',UsersRound,'Tài khoản Bệnh nhân mới BN-1042','42 phút trước']].map(([tone,I,t,time])=><div className="activity-row" key={t}><span className={tone}><I/></span><p>{t}<small>{time}</small></p></div>)}</article></section><article className="panel quick"><PanelTitle kicker="CẦN XỬ LÝ" title="Công việc ưu tiên"/><div>{[['/pharmacists/approval',ShieldCheck,'8 hồ sơ dược sĩ','Chờ xác thực chứng chỉ'],['/withdrawals',WalletCards,'5 yêu cầu rút tiền','Tổng 12.750.000₫'],['/tickets',MessageSquareWarning,'3 khiếu nại khẩn','Quá SLA trong 2 giờ']].map(([to,I,t,s])=><button key={to} onClick={()=>navigate(to)}><I/><strong>{t}</strong><small>{s}</small><b>→</b></button>)}</div></article></>}
-function PanelTitle({kicker,title}){return <div className="panel-title"><div><div className="eyebrow">{kicker}</div><h2>{title}</h2></div><button>30 ngày <ChevronDown/></button></div>}
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
+        if (session?.access_token) {
+          sessionStorage.setItem('drfamilyoi-token', session.access_token)
+          const payload = parseJwt(session.access_token)
+          const role =
+            payload?.app_metadata?.role ||
+            session.user?.app_metadata?.role ||
+            payload?.role ||
+            session.user?.user_metadata?.role
+          if (role === 'ADMIN' || role === 'admin') {
+            sessionStorage.setItem('drfamilyoi-admin', 'yes')
+            const u = { email: session.user.email, role }
+            sessionStorage.setItem('drfamilyoi-user', JSON.stringify(u))
+            setUser(u)
+            setLogged(true)
+            Sentry.setUser({ id: session.user.id, role: 'ADMIN' })
+          }
+        }
+      } else if (event === 'SIGNED_OUT') {
+        sessionStorage.removeItem('drfamilyoi-token')
+        sessionStorage.removeItem('drfamilyoi-admin')
+        sessionStorage.removeItem('drfamilyoi-user')
+        setUser(null)
+        setLogged(false)
+        Sentry.setUser(null)
+      }
+    })
 
-function Users({notify}){const [items,setItems]=useState(userSeed),[q,setQ]=useState(''),[role,setRole]=useState('Tất cả vai trò'),[target,setTarget]=useState(null);const filtered=items.filter(x=>`${x.name} ${x.id} ${x.phone}`.toLowerCase().includes(q.toLowerCase())&&(role==='Tất cả vai trò'||role===x.role));const toggle=()=>{const status=target.status==='Đã khóa'?'Hoạt động':'Đã khóa';setItems(a=>a.map(x=>x.id===target.id?{...x,status}:x));notify(`${target.name} đã được ${status==='Đã khóa'?'khóa':'mở khóa'}.`);setTarget(null)};return <><Header kicker="UC-ADM-03 · USER MANAGEMENT" title="Người dùng" description="Quản lý tài khoản Bệnh nhân và Người nhà trong hệ sinh thái." action={<button className="btn secondary"><ArrowDownToLine/> Xuất CSV</button>}/><MiniStats values={[['Tổng tài khoản','12.842'],['Bệnh nhân','9.416'],['Người nhà','3.426'],['Đã khóa','38']]}/><section className="panel"><Toolbar q={q} setQ={setQ} placeholder="Tìm theo tên, mã hoặc số điện thoại…"><select value={role} onChange={e=>setRole(e.target.value)}><option>Tất cả vai trò</option><option>Bệnh nhân</option><option>Người nhà</option></select><select><option>Tất cả trạng thái</option></select></Toolbar>{filtered.length?<Table heads={['NGƯỜI DÙNG','VAI TRÒ','LIÊN HỆ','HOẠT ĐỘNG GẦN NHẤT','TRẠNG THÁI','']} >{filtered.map(x=><tr key={x.id}><td><Person {...x}/></td><td>{x.role}</td><td>{x.phone}</td><td>{x.activity}</td><td><Status>{x.status}</Status></td><td><button className={x.status==='Đã khóa'?'link green':'link red'} onClick={()=>setTarget(x)}>{x.status==='Đã khóa'?'Mở khóa':'Khóa'}</button></td></tr>)}</Table>:<Empty/>}</section>{target&&<Confirm danger={target.status!=='Đã khóa'} title={`${target.status==='Đã khóa'?'Mở khóa':'Khóa'} tài khoản ${target.name}?`} text={target.status==='Đã khóa'?'Người dùng sẽ có thể đăng nhập và tiếp tục sử dụng dịch vụ.':'Người dùng sẽ bị đăng xuất khỏi tất cả thiết bị. Dữ liệu sức khỏe vẫn được bảo toàn.'} label={target.status==='Đã khóa'?'Mở khóa tài khoản':'Khóa tài khoản'} onClose={()=>setTarget(null)} onConfirm={toggle}/>}</>}
-function MiniStats({values}){return <section className="mini-stats">{values.map(([a,b],i)=><div key={a}><small>{a}</small><strong className={i===values.length-1?'red-text':''}>{b}</strong></div>)}</section>}
-function Toolbar({q,setQ,placeholder,children}){return <div className="toolbar"><div className="search"><Search/><input value={q} onChange={e=>setQ(e.target.value)} placeholder={placeholder}/></div>{children}</div>}
+    return () => subscription.unsubscribe()
+  }, [])
 
-function PharmaApproval({notify}){const [items,setItems]=useState(pharmaSeed.slice(0,3)),[selected,setSelected]=useState(pharmaSeed[0]),[action,setAction]=useState(null);const apply=()=>{setItems(a=>a.filter(x=>x.id!==selected.id));notify(action==='approve'?`Đã duyệt hồ sơ ${selected.name}.`:`Đã yêu cầu ${selected.name} bổ sung hồ sơ.`);setSelected(items.find(x=>x.id!==selected.id));setAction(null)};return <><Header kicker="UC-ADM-04 · PHARMACIST MANAGEMENT" title="Duyệt hồ sơ dược sĩ" description="Xác minh danh tính, chứng chỉ hành nghề và chuyên môn trước khi kích hoạt."/><section className="review-layout"><div className="panel queue"><PanelTitle kicker="HÀNG ĐỢI" title={`${items.length} hồ sơ chờ duyệt`}/>{items.map(x=><button className={selected?.id===x.id?'active':''} key={x.id} onClick={()=>setSelected(x)}><Person name={x.name} id={x.specialty} note={x.submitted}/><Status>{x.status}</Status><b>→</b></button>)}</div>{selected&&<article className="panel review"><div className="review-head"><div className="avatar">TM</div><div><div className="eyebrow">{selected.id}</div><h2>{selected.name}</h2><p>Dược sĩ đại học · {selected.specialty}</p></div><Status>{selected.status}</Status></div><div className="detail-grid">{[['SỐ CCHN',selected.license],['NƠI CẤP','Sở Y tế TP. Hồ Chí Minh'],['NGÀY CẤP','12.06.2021'],['HIỆU LỰC ĐẾN','12.06.2026']].map(([a,b])=><div key={a}><small>{a}</small><strong>{b}</strong></div>)}</div><PanelTitle kicker="HỒ SƠ ĐÍNH KÈM" title="Tài liệu xác minh"/><div className="documents">{['Căn cước công dân','Chứng chỉ hành nghề','Bằng tốt nghiệp Dược'].map((x,i)=><button key={x}><FileText/><div><strong>{x}</strong><small>tai-lieu-{i+1}.pdf · 1,8 MB</small></div><Check/></button>)}</div><div className="notice"><ShieldCheck/><p><strong>Kiểm tra chéo hoàn tất</strong><small>Thông tin CCHN khớp dữ liệu Sở Y tế. Không phát hiện trùng lặp.</small></p></div><div className="review-actions"><button className="btn secondary" onClick={()=>setAction('more')}><X/> Yêu cầu bổ sung</button><button className="btn" onClick={()=>setAction('approve')}><ShieldCheck/> Duyệt & kích hoạt</button></div></article>}</section>{action&&<Confirm danger={action!=='approve'} title={action==='approve'?`Duyệt hồ sơ ${selected.name}?`:'Yêu cầu bổ sung hồ sơ?'} text={action==='approve'?'Tài khoản Dược sĩ sẽ được kích hoạt và có thể bắt đầu nhận ca tư vấn.':'Hồ sơ sẽ được trả lại để Dược sĩ cập nhật tài liệu còn thiếu.'} label={action==='approve'?'Duyệt hồ sơ':'Gửi yêu cầu'} onClose={()=>setAction(null)} onConfirm={apply}/>}</>}
+  const handleLogin = (userData) => {
+    setUser(userData)
+    setLogged(true)
+  }
 
-function PharmaSuspension({notify}){const [items,setItems]=useState(pharmaSeed.slice(3)),[q,setQ]=useState(''),[target,setTarget]=useState(null);const apply=()=>{const status=target.status==='Tạm ngưng'?'Đang hoạt động':'Tạm ngưng';setItems(a=>a.map(x=>x.id===target.id?{...x,status}:x));notify(`${target.name}: ${status}.`);setTarget(null)};return <><Header kicker="UC-ADM-05 · PHARMACIST MANAGEMENT" title="Quản lý dược sĩ" description="Theo dõi hiệu suất và trạng thái hành nghề của Dược sĩ đã xác thực."/><MiniStats values={[['Đã xác thực','284'],['Đang trực tuyến','46'],['Điểm trung bình','4,86 / 5'],['Tạm ngưng','7']]}/><section className="panel"><Toolbar q={q} setQ={setQ} placeholder="Tìm Dược sĩ…"><select><option>Tất cả chuyên môn</option></select></Toolbar><Table heads={['DƯỢC SĨ','CCHN','CHUYÊN MÔN','HIỆU SUẤT','TRẠNG THÁI','']}>{items.filter(x=>x.name.toLowerCase().includes(q.toLowerCase())).map(x=><tr key={x.id}><td><Person name={x.name} id={x.id}/></td><td>{x.license}</td><td>{x.specialty}</td><td><strong>{x.consults}</strong><small className="block">★ 4,9 · 98% hài lòng</small></td><td><Status>{x.status}</Status></td><td><button className={`link ${x.status==='Tạm ngưng'?'green':'red'}`} onClick={()=>setTarget(x)}>{x.status==='Tạm ngưng'?'Kích hoạt':'Tạm ngưng'}</button></td></tr>)}</Table></section>{target&&<Confirm danger={target.status!=='Tạm ngưng'} title={`${target.status==='Tạm ngưng'?'Kích hoạt lại':'Tạm ngưng'} ${target.name}?`} text={target.status==='Tạm ngưng'?'Dược sĩ có thể trực tuyến và nhận ca tư vấn trở lại.':'Dược sĩ sẽ không thể nhận ca mới. Các ca đang diễn ra không bị gián đoạn.'} label={target.status==='Tạm ngưng'?'Kích hoạt lại':'Tạm ngưng tài khoản'} onClose={()=>setTarget(null)} onConfirm={apply}/>}</>}
+  const handleLogout = async () => {
+    try {
+      await supabase.auth.signOut()
+    } catch (err) {
+      console.warn('Sign out error:', err)
+    }
+    sessionStorage.removeItem('drfamilyoi-token')
+    sessionStorage.removeItem('drfamilyoi-admin')
+    sessionStorage.removeItem('drfamilyoi-user')
+    setUser(null)
+    setLogged(false)
+  }
 
-function Payments({notify}){const [q,setQ]=useState('');const filtered=paymentSeed.filter(x=>`${x.id} ${x.person} ${x.type}`.toLowerCase().includes(q.toLowerCase()));return <><Header kicker="UC-ADM-06 · PAYMENT MANAGEMENT" title="Thanh toán" description="Đối soát toàn bộ giao dịch giữa Bệnh nhân, Người nhà và Dược sĩ." action={<button className="btn secondary" onClick={()=>notify('Đã chuẩn bị báo cáo giao dịch tháng 08.')}><ArrowDownToLine/> Xuất đối soát</button>}/><section className="stats three"><Stat icon={Activity} label="Tổng giao dịch tháng" value="6.284" detail="Tỷ lệ thành công 98,7%"/><Stat icon={CircleDollarSign} label="Tổng giá trị" value="428,6tr₫" detail="Phí nền tảng 42,8tr₫"/><Stat icon={WalletCards} label="Đang xử lý" value="18" detail="Tổng giá trị 3.450.000₫" danger/></section><section className="panel"><Toolbar q={q} setQ={setQ} placeholder="Tìm mã giao dịch hoặc người dùng…"><select><option>Mọi loại giao dịch</option></select><button className="date-btn">01.08 — 04.08.2026 <ChevronDown/></button></Toolbar>{filtered.length?<Table heads={['MÃ GIAO DỊCH','NGƯỜI DÙNG','NỘI DUNG','KÊNH','SỐ TIỀN','TRẠNG THÁI']}>{filtered.map(x=><tr key={x.id}><td><strong>{x.id}</strong><small className="block">{x.time}</small></td><td>{x.person}</td><td>{x.type}</td><td>{x.channel}</td><td><strong className={x.amount.startsWith('+')?'green-text':''}>{x.amount}</strong></td><td><Status>{x.status}</Status></td></tr>)}</Table>:<Empty/>}</section></>}
-
-function Withdrawals({notify}){const [items,setItems]=useState(withdrawalSeed),[target,setTarget]=useState(null),[decision,setDecision]=useState('');const apply=()=>{setItems(a=>a.map(x=>x.id===target.id?{...x,status:decision==='approve'?'Đã duyệt':'Từ chối'}:x));notify(`${target.id} đã ${decision==='approve'?'được duyệt':'bị từ chối'}.`);setTarget(null)};return <><Header kicker="UC-ADM-07 · WALLET MANAGEMENT" title="Duyệt yêu cầu rút tiền" description="Kiểm tra số dư và phê duyệt giao dịch rút tiền của Dược sĩ."/><div className="alert-strip"><WalletCards/><p><strong>5 yêu cầu đang chờ · 12.750.000₫</strong><small>Yêu cầu lâu nhất đã chờ 3 giờ 12 phút.</small></p></div><section className="panel"><Table heads={['YÊU CẦU','DƯỢC SĨ','TÀI KHOẢN NHẬN','SỐ DƯ VÍ','SỐ TIỀN RÚT','TRẠNG THÁI','THAO TÁC']}>{items.map(x=><tr key={x.id}><td><strong>{x.id}</strong><small className="block">{x.requested}</small></td><td><strong>{x.name}</strong></td><td>{x.bank}</td><td>{x.balance}</td><td><strong>{x.amount}</strong></td><td><Status>{x.status}</Status></td><td>{x.status==='Chờ duyệt'?<div className="row-actions"><button className="icon-btn reject" onClick={()=>{setTarget(x);setDecision('reject')}}><X/></button><button className="icon-btn approve" onClick={()=>{setTarget(x);setDecision('approve')}}><Check/></button></div>:<span className="muted">Đã xử lý</span>}</td></tr>)}</Table></section>{target&&<Confirm danger={decision==='reject'} title={`${decision==='approve'?'Duyệt':'Từ chối'} yêu cầu ${target.id}?`} text={`${target.name} yêu cầu rút ${target.amount} về ${target.bank}. Giao dịch sẽ được ghi vào sổ cái ví.`} label={decision==='approve'?'Duyệt rút tiền':'Từ chối yêu cầu'} onClose={()=>setTarget(null)} onConfirm={apply}/>}</>}
-
-function Rag({notify}){const [uploading,setUploading]=useState(false),[docs,setDocs]=useState([['Dược thư Quốc gia Việt Nam 2026','duoc-thu-qg-2026.pdf','2.846 đoạn','01.08.2026'],['Hướng dẫn tương tác thuốc','tuong-tac-thuoc-v3.pdf','914 đoạn','28.07.2026'],['Phác đồ điều trị ĐTĐ Type 2','phac-do-dtd2.pdf','328 đoạn','22.07.2026']]);const upload=()=>{setUploading(true);setTimeout(()=>{setDocs(a=>[['Tài liệu hướng dẫn mới','huong-dan-moi.pdf','126 đoạn','04.08.2026'],...a]);setUploading(false);notify('Đã tải lên và lập chỉ mục tài liệu mới.')},700)};return <><Header kicker="UC-ADM-08 · AI MANAGEMENT" title="Kho tri thức RAG" description="Quản lý tài liệu nền cho trợ lý AI, giải thích đơn thuốc và cảnh báo an toàn." action={<button className="btn" onClick={upload}><Upload/> {uploading?'Đang lập chỉ mục…':'Tải tài liệu'}</button>}/><section className="rag-summary"><div><Database/><section><div className="eyebrow">PGVECTOR · PRODUCTION</div><h2>Kho tri thức đang hoạt động</h2><small>Cập nhật lần cuối 04.08.2026 · 12:02</small></section><Status>Hoạt động</Status></div>{[['Tài liệu',docs.length+21],['Đoạn văn','18.402'],['Dung lượng','1,84 GB']].map(([a,b])=><article key={a}><small>{a}</small><strong>{b}</strong></article>)}</section><section className="panel"><div className="panel-pad"><PanelTitle kicker="NGUỒN DỮ LIỆU" title="Tài liệu đã nhập"/></div><Table heads={['TÀI LIỆU','TỆP NGUỒN','PHÂN ĐOẠN','NGÀY CẬP NHẬT','TRẠNG THÁI','']}>{docs.map(x=><tr key={x[1]}><td><span className="file"><FileText/><strong>{x[0]}</strong></span></td><td>{x[1]}</td><td>{x[2]}</td><td>{x[3]}</td><td><Status>Đã lập chỉ mục</Status></td><td><MoreHorizontal/></td></tr>)}</Table></section></>}
-
-function AiConfig({notify}){const [temp,setTemp]=useState(.2),[prompt,setPrompt]=useState('Bạn là trợ lý dược lâm sàng của An Dược. Trả lời bằng tiếng Việt, rõ ràng và thận trọng. Không chẩn đoán bệnh. Luôn khuyến nghị gặp Dược sĩ khi phát hiện nguy cơ hoặc thiếu dữ liệu.');return <><Header kicker="UC-ADM-09 · AI MANAGEMENT" title="Cấu hình AI" description="Điều chỉnh mô hình và nguyên tắc phản hồi của trợ lý An Dược." action={<button className="btn" onClick={()=>notify('Đã lưu và tạo phiên bản cấu hình #AI-184.')}><Check/> Lưu thay đổi</button>}/><section className="config-layout"><article className="panel config"><SectionTitle n="01" kicker="MÔ HÌNH" title="Cấu hình suy luận"/><div className="form-grid"><label>Mô hình<select><option>GPT-5 mini</option><option>GPT-5</option></select></label><label>Ngưỡng tương đồng RAG<input defaultValue="0.78"/></label><label>Temperature <b>{temp}</b><input type="range" min="0" max="1" step=".1" value={temp} onChange={e=>setTemp(e.target.value)}/></label><label>Số đoạn tham chiếu<select><option>5 đoạn</option><option>8 đoạn</option></select></label></div><SectionTitle n="02" kicker="SYSTEM PROMPT" title="Nguyên tắc phản hồi"/><label>Chỉ dẫn hệ thống<textarea rows="7" value={prompt} onChange={e=>setPrompt(e.target.value)}/><small>{prompt.length} / 2.000 ký tự</small></label><div className="safety"><ShieldCheck/><p><strong>Lớp an toàn y khoa đang bật</strong><small>Chặn chẩn đoán, kê đơn và nội dung không có nguồn tham chiếu.</small></p><input type="checkbox" defaultChecked/></div></article><aside className="panel chat-preview"><div className="eyebrow">THỬ NGHIỆM TRỰC TIẾP</div><h2>Xem trước phản hồi</h2><div className="chats"><p className="user-chat">Tôi có thể uống Metformin khi chưa ăn sáng không?</p><div><Sparkles/><p>Metformin thường được dùng cùng hoặc ngay sau bữa ăn để giảm khó chịu đường tiêu hóa. Bạn nên dùng đúng hướng dẫn trong đơn thuốc.<small>Nguồn: Dược thư QG 2026 · tr. 814</small></p></div></div><div className="chat-input"><input placeholder="Nhập câu hỏi kiểm thử…"/><button><Send/></button></div></aside></section></>}
-function SectionTitle({n,kicker,title}){return <div className="section-title"><span>{n}</span><div><div className="eyebrow">{kicker}</div><h2>{title}</h2></div></div>}
-
-function Tickets({notify}){const [items,setItems]=useState(ticketSeed),[selected,setSelected]=useState(ticketSeed[0]),[reply,setReply]=useState('');const send=()=>{if(!reply)return;setItems(a=>a.map(x=>x.id===selected.id?{...x,status:'Đang xử lý'}:x));setSelected({...selected,status:'Đang xử lý'});setReply('');notify(`Đã gửi phản hồi cho ${selected.person}.`)};return <><Header kicker="UC-ADM-10 · TICKET MANAGEMENT" title="Khiếu nại & hỗ trợ" description="Tiếp nhận, phân loại và phản hồi yêu cầu từ người dùng."/><section className="tickets"><div className="panel ticket-list"><Toolbar q="" setQ={()=>{}} placeholder="Tìm khiếu nại…"><select><option>Chưa hoàn tất</option></select></Toolbar>{items.map(x=><button className={selected.id===x.id?'active':''} key={x.id} onClick={()=>setSelected(x)}><div><Status>{x.priority}</Status><small>{x.time}</small></div><strong>{x.id} · {x.title}</strong><p>{x.person} · {x.category}</p><span>{x.message}</span></button>)}</div><article className="panel ticket-detail"><div className="ticket-head"><div><div className="eyebrow">{selected.id} · {selected.category}</div><h2>{selected.title}</h2><p>Gửi bởi <strong>{selected.person}</strong> · {selected.time}</p></div><Status>{selected.status}</Status></div><div className="conversation"><div className="message"><div className="avatar small">NL</div><section><strong>{selected.person}</strong><small>12:41</small><p>{selected.message}</p></section></div><div className="system-note"><Activity/> Hệ thống đã đính kèm nhật ký liên quan đến yêu cầu này.</div></div><div className="ticket-meta"><div><small>NGƯỜI PHỤ TRÁCH</small><select><option>DatLT</option><option>ThinhPH</option></select></div><div><small>MỨC ƯU TIÊN</small><Status>{selected.priority}</Status></div><div><small>SLA CÒN LẠI</small><strong className="red-text">01:48:22</strong></div></div><div className="reply"><textarea value={reply} onChange={e=>setReply(e.target.value)} placeholder="Nhập phản hồi cho người dùng…"/><div><button className="btn secondary">Đính kèm</button><button className="btn" disabled={!reply} onClick={send}><Send/> Gửi phản hồi</button></div></div></article></section></>}
-
-function Drugs({notify}){const [items,setItems]=useState(drugSeed),[q,setQ]=useState(''),[editing,setEditing]=useState(null),[deleting,setDeleting]=useState(null);const filtered=items.filter(x=>`${x.name} ${x.ingredient} ${x.group}`.toLowerCase().includes(q.toLowerCase()));const save=e=>{e.preventDefault();const f=new FormData(e.currentTarget);const item={id:editing.id||`DR-${String(items.length+1).padStart(4,'0')}`,name:f.get('name'),ingredient:f.get('ingredient'),group:f.get('group'),updated:'04.08.2026',status:f.get('status')};setItems(a=>editing.id?a.map(x=>x.id===editing.id?item:x):[item,...a]);notify(editing.id?'Đã cập nhật chuyên luận thuốc.':'Đã thêm thuốc mới vào dược thư.');setEditing(null)};return <><Header kicker="UC-ADM-11 · DATA MANAGEMENT" title="Dược thư" description="Quản lý chuyên luận thuốc dùng cho tra cứu và kho tri thức AI." action={<div className="actions"><button className="btn secondary" onClick={()=>notify('Đã nhập mẫu dữ liệu CSV.')}><Upload/> Nhập CSV</button><button className="btn" onClick={()=>setEditing({})}><Plus/> Thêm thuốc</button></div>}/><MiniStats values={[['Tổng chuyên luận','1.248'],['Đã xuất bản','1.196'],['Bản nháp','52'],['Cập nhật tháng này','84']]}/><section className="panel"><Toolbar q={q} setQ={setQ} placeholder="Tìm tên thuốc, hoạt chất…"><select><option>Tất cả nhóm thuốc</option></select></Toolbar>{filtered.length?<Table heads={['TÊN THUỐC','HOẠT CHẤT','NHÓM THUỐC','CẬP NHẬT','TRẠNG THÁI','THAO TÁC']}>{filtered.map(x=><tr key={x.id}><td><strong>{x.name}</strong><small className="block">{x.id}</small></td><td>{x.ingredient}</td><td>{x.group}</td><td>{x.updated}</td><td><Status>{x.status}</Status></td><td><button className="link green" onClick={()=>setEditing(x)}>Sửa</button><button className="link red" onClick={()=>setDeleting(x)}>Xóa</button></td></tr>)}</Table>:<Empty/>}</section>{editing&&<div className="backdrop drawer-bg" onMouseDown={()=>setEditing(null)}><form className="drawer" onSubmit={save} onMouseDown={e=>e.stopPropagation()}><button type="button" className="icon-btn close" onClick={()=>setEditing(null)}><X/></button><div className="kicker">CHUYÊN LUẬN THUỐC</div><h2>{editing.id?'Chỉnh sửa thuốc':'Thêm thuốc mới'}</h2><p>Thông tin được hiển thị cho Bệnh nhân và dùng làm nguồn tham chiếu AI.</p><label>Tên thuốc<input name="name" required defaultValue={editing.name}/></label><label>Hoạt chất<input name="ingredient" required defaultValue={editing.ingredient}/></label><label>Nhóm thuốc<input name="group" required defaultValue={editing.group}/></label><label>Trạng thái<select name="status" defaultValue={editing.status||'Bản nháp'}><option>Bản nháp</option><option>Đã xuất bản</option></select></label><label>Ghi chú chuyên môn<textarea rows="5" defaultValue="Chỉ định, liều dùng, chống chỉ định và tương tác đáng chú ý…"/></label><div className="drawer-actions"><button type="button" className="btn secondary" onClick={()=>setEditing(null)}>Hủy</button><button className="btn">Lưu chuyên luận</button></div></form></div>}{deleting&&<Confirm danger title={`Xóa ${deleting.name}?`} text="Chuyên luận sẽ bị gỡ khỏi Dược thư. Các bản ghi lịch thuốc hiện có không bị ảnh hưởng." label="Xóa chuyên luận" onClose={()=>setDeleting(null)} onConfirm={()=>{setItems(a=>a.filter(x=>x.id!==deleting.id));notify(`Đã xóa ${deleting.name}.`);setDeleting(null)}}/>}</>}
-
-function Broadcast({notify}){const [segment,setSegment]=useState('Bệnh nhân'),[title,setTitle]=useState('Nhắc cập nhật ứng dụng An Dược'),[message,setMessage]=useState('Phiên bản mới giúp báo thức uống thuốc hoạt động ổn định hơn khi ngoại tuyến. Hãy cập nhật ngay hôm nay.'),[confirm,setConfirm]=useState(false);const counts={'Tất cả người dùng':'12.842','Bệnh nhân':'9.416','Người nhà':'3.426','Dược sĩ':'284'};return <><Header kicker="UC-ADM-12 · SYSTEM" title="Gửi thông báo" description="Phát thông báo FCM đến Bệnh nhân, Người nhà hoặc Dược sĩ."/><section className="broadcast"><article className="panel broadcast-form"><SectionTitle n="01" kicker="ĐỐI TƯỢNG" title="Chọn người nhận"/><div className="segments">{Object.entries(counts).map(([x,n])=><button className={segment===x?'active':''} key={x} onClick={()=>setSegment(x)}>{x==='Dược sĩ'?<Stethoscope/>:x==='Người nhà'?<UserRoundCog/>:<UsersRound/>}<strong>{x}</strong><small>{n} thiết bị</small>{segment===x&&<Check/>}</button>)}</div><SectionTitle n="02" kicker="NỘI DUNG" title="Soạn thông báo"/><label>Tiêu đề<input value={title} maxLength="60" onChange={e=>setTitle(e.target.value)}/><small>{title.length} / 60</small></label><label>Nội dung<textarea rows="4" value={message} maxLength="180" onChange={e=>setMessage(e.target.value)}/><small>{message.length} / 180</small></label><div className="form-grid"><label>Điều hướng khi chạm<select><option>Mở trang Cài đặt</option></select></label><label>Thời điểm gửi<select><option>Gửi ngay</option><option>Lên lịch</option></select></label></div><div className="broadcast-actions"><span><AlertTriangle/> Thông báo sẽ được gửi đến <strong>{counts[segment]} thiết bị</strong>.</span><button className="btn" onClick={()=>setConfirm(true)}><Send/> Kiểm tra & gửi</button></div></article><aside className="phone-preview"><div className="eyebrow">XEM TRƯỚC · ANDROID</div><div className="phone"><div>9:41 <span>● ▰</span></div><section><small>THỨ BA, 04 THÁNG 08</small><article><b>A</b><div><small>AN DƯỢC · bây giờ</small><strong>{title}</strong><p>{message}</p></div></article></section></div><p>Hiển thị có thể khác nhau tùy thiết bị.</p></aside></section>{confirm&&<Confirm title={`Gửi đến ${counts[segment]} thiết bị?`} text={`Thông báo “${title}” sẽ được phát ngay tới nhóm ${segment}.`} label="Gửi thông báo" onClose={()=>setConfirm(false)} onConfirm={()=>{setConfirm(false);notify(`Đã gửi thông báo đến ${counts[segment]} thiết bị.`)}}/>}</>}
-
-function Shell({onLogout}){const [collapsed,setCollapsed]=useState(false),[toast,setToast]=useState('');const location=useLocation();const current=navGroups.flatMap(x=>x[1]).find(x=>x[0]===location.pathname);const notify=msg=>{setToast(msg);setTimeout(()=>setToast(''),2600)};return <div className={`app ${collapsed?'collapsed':''}`}><aside className="sidebar"><div className="sidebar-head"><div className="brand"><span>AN</span> DƯỢC</div><button className="icon-btn" onClick={()=>setCollapsed(v=>!v)}><Menu/></button></div><div className="admin-tag"><ShieldCheck/> <span>ADMIN CONSOLE</span></div><nav>{navGroups.map(([group,items])=><div className="nav-group" key={group}><label>{group}</label>{items.map(([to,label,Icon,uc,badge])=><NavLink to={to} key={to} title={label}><Icon/><span>{label}</span><small>ADM-{uc}</small>{badge&&<b>{badge}</b>}</NavLink>)}</div>)}</nav><footer><div className="admin-user"><span>AD</span><div><strong>Administrator</strong><small>admin@anduoc.vn</small></div><button className="icon-btn" onClick={onLogout}><LogOut/></button></div><p>An Dược v1.0 · Admin Prototype</p></footer></aside><section className="workspace"><header className="topbar"><button className="icon-btn mobile-menu" onClick={()=>setCollapsed(v=>!v)}><Menu/></button><div className="crumb"><span>AN DƯỢC</span><b>/</b><strong>{current?.[1]||'Dashboard'}</strong></div><div className="top-actions"><div className="global-search"><Search/><input placeholder="Tìm nhanh trong hệ thống…"/><kbd>⌘ K</kbd></div><button className="bell"><BellRing/><i>3</i></button><span>04.08.2026</span></div></header><main className="content"><Routes><Route path="/dashboard" element={<Dashboard/>}/><Route path="/users" element={<Users notify={notify}/>}/><Route path="/pharmacists/approval" element={<PharmaApproval notify={notify}/>}/><Route path="/pharmacists/suspension" element={<PharmaSuspension notify={notify}/>}/><Route path="/payments" element={<Payments notify={notify}/>}/><Route path="/withdrawals" element={<Withdrawals notify={notify}/>}/><Route path="/ai/rag" element={<Rag notify={notify}/>}/><Route path="/ai/config" element={<AiConfig notify={notify}/>}/><Route path="/tickets" element={<Tickets notify={notify}/>}/><Route path="/drugs" element={<Drugs notify={notify}/>}/><Route path="/broadcast" element={<Broadcast notify={notify}/>}/><Route path="*" element={<Navigate to="/dashboard"/>}/></Routes></main></section>{toast&&<div className="toast"><Check/> {toast}</div>}</div>}
-
-export default function App(){const [logged,setLogged]=useState(()=>sessionStorage.getItem('anduoc-admin')==='yes');const login=()=>{sessionStorage.setItem('anduoc-admin','yes');setLogged(true)},logout=()=>{sessionStorage.removeItem('anduoc-admin');setLogged(false)};return <BrowserRouter><Routes><Route path="/login" element={logged?<Navigate to="/dashboard"/>:<Login onLogin={login}/>}/><Route path="/*" element={logged?<Shell onLogout={logout}/>:<Navigate to="/login"/>}/></Routes></BrowserRouter>}
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/invite/:token" element={<InviteLanding />} />
+        <Route
+          path="/login"
+          element={
+            logged ? <Navigate to="/dashboard" replace /> : <Login onLogin={handleLogin} />
+          }
+        />
+        <Route
+          path="/*"
+          element={
+            logged ? (
+              <Shell user={user} onLogout={handleLogout} />
+            ) : (
+              <Navigate to="/login" replace />
+            )
+          }
+        />
+      </Routes>
+    </BrowserRouter>
+  )
+}

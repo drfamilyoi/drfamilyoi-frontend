@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.drfamilyoi.drfamilyoi_mobile_pharmacist",
+      "sha256_cert_fingerprints": [
+        "D8:B7:E2:65:18:F0:B7:FC:F9:45:AA:70:23:A8:F8:2A:C8:79:E8:85:2A:0F:C5:6A:D5:34:5A:1A:9F:E0:53:50"
+      ]
+    }
+  }
+]
